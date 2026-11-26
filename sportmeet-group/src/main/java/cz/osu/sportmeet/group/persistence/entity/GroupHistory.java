@@ -1,0 +1,106 @@
+package cz.osu.sportmeet.group.persistence.entity;
+
+import com.google.common.base.Preconditions;
+import cz.osu.sportmeet.common.persistence.DataInfoObjectType;
+import cz.osu.sportmeet.group.domain.GroupHistoryAttribute;
+import cz.osu.sportmeet.group.persistence.schema.GroupHistorySchema;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.Immutable;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+
+import java.time.OffsetDateTime;
+
+/**
+ * Immutable entry of the group change history; once stored it is never updated (UC-04 SR-04-06).
+ * Group attribute changes have no affected member; membership changes (later stories) identify the member.
+ *
+ * @author Radek Smiga
+ * @since 0.1.0
+ */
+@NullMarked
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@Entity
+@Immutable
+@Table(name = GroupHistorySchema.TABLE_NAME)
+public class GroupHistory
+{
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = GroupHistorySchema.ID, nullable = false, updatable = false)
+    private @Nullable Long id;
+
+    @Column(name = GroupHistorySchema.GROUP_ID, nullable = false, updatable = false)
+    private Long groupId;
+
+    @Column(name = GroupHistorySchema.MEMBER_USER_ID, updatable = false)
+    private @Nullable Long memberUserId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = GroupHistorySchema.ATTRIBUTE_NAME, nullable = false, length = 100, updatable = false)
+    private GroupHistoryAttribute attributeName;
+
+    @Column(name = GroupHistorySchema.OLD_VALUE, columnDefinition = "TEXT", updatable = false)
+    private @Nullable String oldValue;
+
+    @Column(name = GroupHistorySchema.NEW_VALUE, columnDefinition = "TEXT", updatable = false)
+    private @Nullable String newValue;
+
+    @Column(name = GroupHistorySchema.CHANGED_BY, updatable = false)
+    private @Nullable Long changedBy;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = GroupHistorySchema.CHANGED_BY_TYPE, nullable = false, length = 32, updatable = false)
+    private DataInfoObjectType changedByType;
+
+    @Column(name = GroupHistorySchema.CHANGED_AT, nullable = false, updatable = false)
+    private OffsetDateTime changedAt;
+
+    /**
+     * Creates the history entry of one changed group attribute.
+     * A USER actor requires an identifier, a SYSTEM actor must not have one.
+     *
+     * @param groupId       changed group
+     * @param attribute     changed group attribute (not a membership attribute)
+     * @param oldValue      previous value, or null
+     * @param newValue      new value, or null
+     * @param changedBy     acting user; null for SYSTEM
+     * @param changedByType category of the actor
+     * @param changedAt     time of the change
+     * @return new history entry
+     */
+    public static GroupHistory ofGroupAttribute(Long groupId, GroupHistoryAttribute attribute,
+                                                @Nullable String oldValue, @Nullable String newValue,
+                                                @Nullable Long changedBy, DataInfoObjectType changedByType,
+                                                OffsetDateTime changedAt)
+    {
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
+        Preconditions.checkNotNull(attribute, "attribute must not be null");
+        Preconditions.checkArgument(!attribute.concernsMember(), "A membership change must identify the member");
+        Preconditions.checkNotNull(changedByType, "changedByType must not be null");
+        Preconditions.checkNotNull(changedAt, "changedAt must not be null");
+        changedByType.validateActorId(changedBy);
+
+        GroupHistory entry = new GroupHistory();
+        entry.groupId = groupId;
+        entry.attributeName = attribute;
+        entry.oldValue = oldValue;
+        entry.newValue = newValue;
+        entry.changedBy = changedBy;
+        entry.changedByType = changedByType;
+        entry.changedAt = changedAt;
+
+        return entry;
+    }
+}

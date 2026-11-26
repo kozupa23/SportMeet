@@ -1,0 +1,173 @@
+### SportMeet – ruční testování API přes HTTP klienta v IntelliJ
+#
+# Spuštění: zelená šipka u požadavku, nebo „Run All Requests in File“ (dvojitá šipka nahoře).
+# Session cookie si IntelliJ pamatuje automaticky mezi požadavky (stejně jako prohlížeč).
+#
+# Předpoklady:
+#  - běží backend (run konfigurace „SportMeet (local)“) a Docker s databází,
+#  - v lokální run konfiguraci je SERVER_SERVLET_SESSION_COOKIE_SECURE=false
+#    (lokálně jedeš přes http, ale session cookie má jinak příznak Secure a klient by ji nemusel posílat).
+#
+# Registrace podruhé se stejným loginem vrátí 409 – to je správně. Pro nového uživatele změň @login.
+
+@host = http://localhost:8080
+@login = tester1
+@password = SafePassword-123!
+
+### 1) Registrace – veřejný endpoint, bez CSRF
+POST {{host}}/api/v1/users
+Content-Type: application/json
+
+{
+  "login": "{{login}}",
+  "displayName": "Tester",
+  "email": "{{login}}@example.com",
+  "password": "{{password}}"
+}
+
+> {%
+    client.test("Registrace vrátí 201 (nebo 409, pokud uživatel už existuje)", () => {
+        client.assert(response.status === 201 || response.status === 409, "Přišlo " + response.status);
+    });
+%}
+
+### 2) CSRF token – založí session; token je potřeba pro každý POST/PATCH/DELETE
+GET {{host}}/api/v1/auth/csrf
+
+> {% client.global.set("csrf", response.body.token); %}
+
+### 3) Přihlášení – pozor: formulář (x-www-form-urlencoded), ne JSON; přihlašuje se loginem, ne e-mailem
+POST {{host}}/api/v1/auth/login
+Content-Type: application/x-www-form-urlencoded
+X-CSRF-TOKEN: {{csrf}}
+
+login={{login}}&password={{password}}
+
+> {%
+    client.test("Přihlášení vrátí 204", () => {
+        client.assert(response.status === 204, "Přišlo " + response.status);
+    });
+%}
+
+### 4) Kdo je přihlášený
+GET {{host}}/api/v1/auth/session
+
+### 5) Můj profil
+GET {{host}}/api/v1/users/me
+
+### 6) Nový CSRF token – po přihlášení Spring Security token vymění, starý už neplatí
+GET {{host}}/api/v1/auth/csrf
+
+> {% client.global.set("csrf", response.body.token); %}
+
+### 7) Změna profilu – vynechaná pole se nemění, neznámá pole (např. "state") vrátí 400
+PATCH {{host}}/api/v1/users/me
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{
+  "displayName": "Tester Přejmenovaný"
+}
+
+### 8) Historie změn profilu (nejnovější první)
+GET {{host}}/api/v1/users/me/history?page=0&size=20
+
+### 9) Založení skupiny – přihlášený uživatel se stane jejím OWNER
+GET {{host}}/api/v1/auth/csrf
+
+> {% client.global.set("csrf", response.body.token); %}
+
+###
+POST {{host}}/api/v1/groups
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{
+  "name": "Florbal Ostrava",
+  "description": "Pravidelné tréninky každé úterý",
+  "visibility": "PUBLIC"
+}
+
+> {%
+    client.test("Založení skupiny vrátí 201", () => {
+        client.assert(response.status === 201, "Přišlo " + response.status);
+    });
+    client.global.set("groupId", response.body.id);
+%}
+
+### 9b) Detail právě založené skupiny – jako OWNER vidíš i seznam členů, "myRole" a "version"
+GET {{host}}/api/v1/groups/{{groupId}}
+
+> {% client.global.set("groupVersion", response.body.version); %}
+
+### 9d) Úprava skupiny – pošli verzi z detailu (9b); vynechaná pole se nemění, "description": "" popis smaže
+GET {{host}}/api/v1/auth/csrf
+
+> {% client.global.set("csrf", response.body.token); %}
+
+###
+PATCH {{host}}/api/v1/groups/{{groupId}}
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{
+  "name": "Florbal Ostrava – Poruba",
+  "visibility": "PRIVATE",
+  "version": {{groupVersion}}
+}
+
+> {%
+    client.test("Úprava vrátí 200", () => {
+        client.assert(response.status === 200, "Přišlo " + response.status);
+    });
+%}
+
+### 9e) Stejná úprava znovu se starou verzí – 409 (data se tiše nepřepíšou)
+GET {{host}}/api/v1/auth/csrf
+
+> {% client.global.set("csrf", response.body.token); %}
+
+###
+PATCH {{host}}/api/v1/groups/{{groupId}}
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{
+  "name": "Starší verze názvu",
+  "version": {{groupVersion}}
+}
+
+### 9c) Neexistující skupina – 404 (stejná odpověď jako u cizí soukromé skupiny)
+GET {{host}}/api/v1/groups/999999
+
+### 10) Neplatná skupina – prázdný název vrátí 400 s popisem problému
+GET {{host}}/api/v1/auth/csrf
+
+> {% client.global.set("csrf", response.body.token); %}
+
+###
+POST {{host}}/api/v1/groups
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{
+  "name": "   "
+}
+
+### 11) Odhlášení (zase s čerstvým CSRF tokenem)
+GET {{host}}/api/v1/auth/csrf
+
+> {% client.global.set("csrf", response.body.token); %}
+
+###
+POST {{host}}/api/v1/auth/logout
+X-CSRF-TOKEN: {{csrf}}
+
+### 12) Po odhlášení musí profil vrátit 401
+GET {{host}}/api/v1/users/me
+
+> {%
+    client.test("Po odhlášení 401", () => {
+        client.assert(response.status === 401, "Přišlo " + response.status);
+    });
+%}
