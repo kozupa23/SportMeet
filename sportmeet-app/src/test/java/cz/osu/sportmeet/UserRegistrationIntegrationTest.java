@@ -121,16 +121,34 @@ class UserRegistrationIntegrationTest
                                 """))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(post("/api/v1/users")
+        // KAN-132: Snapshot the original user and the total account count.
+        var originalUser = jdbcTemplate.queryForMap(
+                "SELECT * FROM T_USER WHERE LOGIN = ?", "mailone");
         var countBefore = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM T_USER", Integer.class);
+
+        var conflictResponse = mockMvc.perform(post("/api/v1/users")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"login":"mailtwo","displayName":"Sport Fan","email":"SAME@example.COM","password":"safe-password-456"}
                                 """))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("User already exists"))
+                .andExpect(jsonPath("$.detail").isNotEmpty())
+                .andReturn().getResponse();
+
+        // KAN-132: The error response must not expose submitted values.
+        assertThat(conflictResponse.getContentAsString())
+                .doesNotContain("SAME@example.COM", "same@example.com", "safe-password-456");
+
+        // KAN-132: No additional user may exist with the canonical email.
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM T_USER WHERE EMAIL = ?",
                 Integer.class, "same@example.com")).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM T_USER", Integer.class)).isEqualTo(countBefore);
+
+        // KAN-132: The existing account must remain unchanged.
         assertThat(jdbcTemplate.queryForMap(
                 "SELECT * FROM T_USER WHERE LOGIN = ?", "mailone")).isEqualTo(originalUser);
     }
@@ -186,12 +204,21 @@ class UserRegistrationIntegrationTest
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
+    /**
+     * KAN-132: Verifies the database email uniqueness constraint directly.
      *
      * @throws Exception if request processing fails unexpectedly
+     */
+    @Test
     void shouldEnforceDatabaseEmailUniqueness() throws Exception
     {
+        mockMvc.perform(post("/api/v1/users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"login":"dbmailone","displayName":"Sport Fan","email":"dbmail@example.com","password":"safe-password-123"}
                                 """))
                 .andExpect(status().isCreated());
+
         var originalUser = jdbcTemplate.queryForMap(
                 "SELECT * FROM T_USER WHERE LOGIN = ?", "dbmailone");
         var countBefore = jdbcTemplate.queryForObject(
