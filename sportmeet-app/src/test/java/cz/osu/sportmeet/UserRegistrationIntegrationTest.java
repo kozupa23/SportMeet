@@ -122,11 +122,17 @@ class UserRegistrationIntegrationTest
                 .andExpect(status().isCreated());
 
         mockMvc.perform(post("/api/v1/users")
+        var countBefore = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM T_USER", Integer.class);
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"login":"mailtwo","displayName":"Sport Fan","email":"SAME@example.COM","password":"safe-password-456"}
                                 """))
                 .andExpect(status().isConflict());
+                "SELECT COUNT(*) FROM T_USER WHERE EMAIL = ?",
+                Integer.class, "same@example.com")).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForMap(
+                "SELECT * FROM T_USER WHERE LOGIN = ?", "mailone")).isEqualTo(originalUser);
     }
 
     /**
@@ -178,6 +184,31 @@ class UserRegistrationIntegrationTest
                         + "VALUES (?, ?, ?, ?, 'ACTIVE', TRUE, CURRENT_TIMESTAMP, 'SYSTEM', 0)",
                 "dbfan", "Another Fan", "another@example.com", "encoded"))
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+     *
+     * @throws Exception if request processing fails unexpectedly
+    void shouldEnforceDatabaseEmailUniqueness() throws Exception
+    {
+                                """))
+                .andExpect(status().isCreated());
+        var originalUser = jdbcTemplate.queryForMap(
+                "SELECT * FROM T_USER WHERE LOGIN = ?", "dbmailone");
+        var countBefore = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM T_USER", Integer.class);
+
+        // KAN-132: Bypass the API and try to insert a second row with the same email.
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "INSERT INTO T_USER (LOGIN, DISPLAY_NAME, EMAIL, PASSWORD_HASH, STATE, VALID, CREATED_AT, CREATED_BY_OBJECT_TYPE, VERSION) "
+                        + "VALUES (?, ?, ?, ?, 'ACTIVE', TRUE, CURRENT_TIMESTAMP, 'SYSTEM', 0)",
+                "dbmailtwo", "Another Fan", "dbmail@example.com", "encoded"))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+
+        // KAN-132: Database rejection must leave existing data intact.
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM T_USER", Integer.class)).isEqualTo(countBefore);
+        assertThat(jdbcTemplate.queryForMap(
+                "SELECT * FROM T_USER WHERE LOGIN = ?", "dbmailone")).isEqualTo(originalUser);
     }
 
     /**
