@@ -1,0 +1,112 @@
+name: KAN-128 React REST PostgreSQL E2E
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/kan128-e2e.yml'
+      - 'gui-tests/**'
+      - 'sportmeet-frontend/**'
+      - 'sportmeet-app/**'
+      - 'sportmeet-user/**'
+      - 'sportmeet-group/**'
+      - 'sportmeet-common/**'
+      - 'pom.xml'
+      - 'mvnw'
+      - '.mvn/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kan128-e2e:
+    name: Real browser - API - PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      SERVER_PORT: '18080'
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_NAME: sportmeet_test_kan135
+      DB_USERNAME: sportmeet_kan135
+      DB_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+      SPORTMEET_E2E_DB_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: sportmeet_kan135
+          POSTGRES_DB: sportmeet_test_kan135
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sportmeet_kan135 -d sportmeet_test_kan135"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Make Maven Wrapper executable
+        run: chmod +x mvnw
+
+      - name: Build backend and its modules
+        run: ./mvnw -B -pl sportmeet-app -am -DskipTests install
+
+      - name: Install frontend and isolated E2E dependencies
+        run: |
+          npm ci --prefix sportmeet-frontend
+          npm ci --prefix gui-tests
+          node -e "require('./gui-tests/node_modules/pg')"
+
+      - name: Install Chromium and OS dependencies
+        working-directory: gui-tests
+        run: node node_modules/playwright/cli.js install --with-deps chromium
+
+      - name: Start real Spring Boot backend on port 18080
+        run: |
+          nohup ./mvnw -B -pl sportmeet-app spring-boot:run > "$RUNNER_TEMP/kan128-backend.log" 2>&1 < /dev/null &
+          for attempt in $(seq 1 90); do
+            code="$(curl --max-time 2 --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18080/api/v1/users || true)"
+            if [ "$code" = '401' ]; then
+              echo 'Test backend ready on 18080 (HTTP 401).'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Backend did not become ready on 18080.'
+          tail -n 120 "$RUNNER_TEMP/kan128-backend.log"
+          exit 1
+
+      - name: Run real KAN-128 Playwright E2E against PostgreSQL
+        working-directory: gui-tests
+        run: node node_modules/playwright/cli.js test --config=playwright.e2e.config.js
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kan128-e2e-diagnostics
+          path: |
+            ${{ runner.temp }}/kan128-backend.log
+            gui-tests/test-results/
+            gui-tests/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
