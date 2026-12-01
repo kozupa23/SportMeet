@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - test/KAN-135-registration-postgresql
   push:
     branches:
       - main
@@ -54,8 +55,4 @@ jobs:
           SPORTMEET_TEST_DB_NAME: sportmeet_test_kan135
           SPORTMEET_TEST_DB_USER: sportmeet_kan135
           SPORTMEET_TEST_DB_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
-        run: >-
-          ./mvnw -B -pl sportmeet-app -am
-          -Dtest=UserRegistrationPostgresIT
-          -Dsurefire.failIfNoSpecifiedTests=false
-          test
+        run: ./mvnw -B -pl sportmeet-app -am "-Dtest=UserRegistrationPostgresIT,UserRegistrationConcurrencyPostgresIT" "-Dsurefire.failIfNoSpecifiedTests=false" test
