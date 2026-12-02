@@ -2,15 +2,19 @@ package cz.osu.sportmeet.group.application;
 
 import com.google.common.base.Preconditions;
 import cz.osu.sportmeet.common.application.InvalidInputException;
+import cz.osu.sportmeet.common.application.TextInput;
 import cz.osu.sportmeet.common.persistence.DataInfoObjectType;
+import cz.osu.sportmeet.group.application.dto.AddMemberInput;
 import cz.osu.sportmeet.group.application.dto.CreateGroupInput;
 import cz.osu.sportmeet.group.application.dto.CreatedGroup;
 import cz.osu.sportmeet.group.application.dto.GroupDetail;
 import cz.osu.sportmeet.group.application.dto.GroupMember;
 import cz.osu.sportmeet.group.application.dto.UpdateGroupInput;
+import cz.osu.sportmeet.group.application.exception.AlreadyMemberException;
 import cz.osu.sportmeet.group.application.exception.ConcurrentGroupModificationException;
 import cz.osu.sportmeet.group.application.exception.GroupAccessDeniedException;
 import cz.osu.sportmeet.group.application.exception.GroupNotFoundException;
+import cz.osu.sportmeet.group.application.exception.UnknownUserException;
 import cz.osu.sportmeet.group.application.validation.GroupValidator;
 import cz.osu.sportmeet.group.domain.GroupVisibility;
 import cz.osu.sportmeet.group.domain.MembershipRole;
@@ -30,17 +34,20 @@ import java.text.Collator;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
  * Implements group use cases provided by {@link GroupFacade}.
  * Coordinates access checks, validation and persistence of groups and memberships.
- * Group history is written by {@link GroupHistoryRecorder} from domain events published when a group is saved.
+ * Group history is written by {@link GroupHistoryRecorder} from domain events published when a group
+ * or a membership is saved.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -50,6 +57,10 @@ import java.util.stream.Collectors;
 public class GroupFacadeImpl implements GroupFacade
 {
     private static final Locale CZECH = Locale.forLanguageTag("cs-CZ");
+
+    /** Roles allowed to add members to a group. */
+    private static final Set<MembershipRole> MEMBER_MANAGERS =
+            EnumSet.of(MembershipRole.OWNER, MembershipRole.SECONDARY_OWNER);
 
     private final GroupRepository groupRepository;
     private final MembershipRepository membershipRepository;
@@ -180,6 +191,45 @@ public class GroupFacadeImpl implements GroupFacade
         {
             saveAndDetectConflicts(group);
         }
+
+        return detail(group, role, currentMembers(groupId));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public GroupDetail addMember(String login, Long groupId, AddMemberInput input)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
+        Preconditions.checkNotNull(input, "input must not be null");
+
+        Long userId = groupAccess.activeUserId(login);
+        // The row lock serializes membership changes of this group (US-04-04 AC12).
+        Group group = groupRepository.findLockedByIdAndValidTrue(groupId).orElseThrow(GroupNotFoundException::new);
+        // Users who may not see the group get 404 from visibleRole; those who see it but may not add get 403.
+        MembershipRole role = groupAccess.visibleRole(group, userId).orElseThrow(GroupAccessDeniedException::new);
+        if (!MEMBER_MANAGERS.contains(role))
+        {
+            throw new GroupAccessDeniedException();
+        }
+
+        // The login is looked up only after the permission check so that outsiders cannot probe which logins exist.
+        // A control character (e.g. NUL) would make PostgreSQL fail the query, so such a login is simply unknown.
+        // Surrounding whitespace is stripped first because the user module normalizes it away anyway.
+        if (TextInput.containsControlCharacter(input.login().strip(), false))
+        {
+            throw new UnknownUserException();
+        }
+        Long targetId = userLookupFacade.findActiveUserId(input.login()).orElseThrow(UnknownUserException::new);
+        if (membershipRepository.findCurrentMembership(groupId, targetId).isPresent())
+        {
+            throw new AlreadyMemberException();
+        }
+
+        membershipRepository.save(Membership.member(groupId, targetId, userId, OffsetDateTime.now(ZoneOffset.UTC)));
 
         return detail(group, role, currentMembers(groupId));
     }

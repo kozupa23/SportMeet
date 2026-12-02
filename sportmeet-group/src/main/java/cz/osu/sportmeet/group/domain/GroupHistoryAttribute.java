@@ -33,12 +33,12 @@ public enum GroupHistoryAttribute
     VALID,
 
     /**
-     * Status of a member's membership, for example joining or leaving (a later story).
+     * Status of a member's membership; joining is recorded as null to ACTIVE, leaving is a later story.
      */
     MEMBERSHIP_STATUS,
 
     /**
-     * Role of a member (a later story).
+     * Role of a member; joining is recorded as null to the role, role changes are a later story.
      */
     MEMBERSHIP_ROLE;
 

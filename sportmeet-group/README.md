@@ -9,6 +9,10 @@ Veřejné endpointy jsou pod `/api/v1/groups` a vyžadují přihlášení:
 - `PATCH /api/v1/groups/{id}` – změna názvu, popisu a viditelnosti; smí jen `OWNER` (navíc CSRF token).
   Tělo musí obsahovat `version` z detailu; pokud se skupina mezitím změnila, vrací 409.
   Každá změna se zapíše do `T_GROUP_HISTORY` ve stejné transakci.
+- `POST /api/v1/groups/{id}/members` – přímé přidání člena podle loginu; smí `OWNER` a `SECONDARY_OWNER`
+  (navíc CSRF token). `201` vrací detail skupiny, `404 User not found`, `409 Already a member`.
+  Vznik členství, včetně zakladatele při `POST /api/v1/groups`, se zapisuje do `T_GROUP_HISTORY`
+  ve stejné transakci.
 
 Identitu přihlášeného uživatele získává výhradně přes veřejný kontrakt modulu `user`
 (`cz.osu.sportmeet.user.api.lookup.UserLookupFacade`); do interních balíčků modulu `user` nesahá.

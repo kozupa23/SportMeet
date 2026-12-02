@@ -1,6 +1,7 @@
 package cz.osu.sportmeet;
 
 import cz.osu.sportmeet.group.application.GroupFacade;
+import cz.osu.sportmeet.group.application.dto.AddMemberInput;
 import cz.osu.sportmeet.group.application.dto.CreateGroupInput;
 import cz.osu.sportmeet.group.application.dto.UpdateGroupInput;
 import cz.osu.sportmeet.group.persistence.entity.GroupHistory;
@@ -26,8 +27,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
- * US-04-03 AC6 and UC-04 SR-04-05: a change of the group and its history entry are stored atomically.
- * The history repository is replaced by a failing mock; the already flushed group change must be rolled back.
+ * US-04-03 AC6, US-04-04 and UC-04 SR-04-05: a change of the group (or a new membership) and its history
+ * entry are stored atomically. The history repository is replaced by a failing mock; the already flushed
+ * group change, or the new membership, must be rolled back.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -67,5 +69,27 @@ class GroupHistoryTransactionTest
         assertThat(jdbcTemplate.queryForObject("SELECT NAME FROM T_GROUP WHERE ID = ?", String.class, groupId))
                 .isEqualTo("Original");
         assertThat(groupFacade.getGroup(login, groupId).version()).isEqualTo(version);
+    }
+
+    @Test
+    void historyFailureRollsBackTheNewMembership()
+    {
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        String owner = "owner" + suffix;
+        String target = "target" + suffix;
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        userRepository.saveAndFlush(User.create(owner, "Owner", owner + "@example.com", "encoded", now));
+        Long targetId = userRepository.saveAndFlush(
+                User.create(target, "Target", target + "@example.com", "encoded", now)).getId();
+        Long groupId = groupFacade.createGroup(owner, new CreateGroupInput("Original", null, null)).id();
+        when(groupHistoryRepository.save(any(GroupHistory.class)))
+                .thenThrow(new DataIntegrityViolationException("Simulated history failure"));
+
+        assertThatThrownBy(() -> groupFacade.addMember(owner, groupId, new AddMemberInput(target)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM T_GROUP_MEMBERSHIP WHERE GROUP_ID = ? AND USER_ID = ?",
+                Integer.class, groupId, targetId)).isZero();
     }
 }

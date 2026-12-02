@@ -2,15 +2,18 @@ package cz.osu.sportmeet.group.application;
 
 import cz.osu.sportmeet.common.application.InvalidInputException;
 import cz.osu.sportmeet.common.persistence.DataInfoObjectType;
+import cz.osu.sportmeet.group.application.dto.AddMemberInput;
 import cz.osu.sportmeet.group.application.dto.CreateGroupInput;
 import cz.osu.sportmeet.group.application.dto.CreatedGroup;
 import cz.osu.sportmeet.group.application.dto.GroupDetail;
 import cz.osu.sportmeet.group.application.dto.GroupMember;
 import cz.osu.sportmeet.group.application.dto.UpdateGroupInput;
+import cz.osu.sportmeet.group.application.exception.AlreadyMemberException;
 import cz.osu.sportmeet.group.application.exception.ConcurrentGroupModificationException;
 import cz.osu.sportmeet.group.application.exception.GroupAccessDeniedException;
 import cz.osu.sportmeet.group.application.exception.GroupNotFoundException;
 import cz.osu.sportmeet.group.application.exception.InactiveUserException;
+import cz.osu.sportmeet.group.application.exception.UnknownUserException;
 import cz.osu.sportmeet.group.application.validation.GroupValidator;
 import cz.osu.sportmeet.group.domain.GroupHistoryAttribute;
 import cz.osu.sportmeet.group.domain.GroupVisibility;
@@ -37,6 +40,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
@@ -421,6 +425,156 @@ class GroupFacadeImplTest
         verifyNoInteractions(groups, memberships);
     }
 
+    // ---------------------------------------------------------------- adding a member (US-04-04)
+
+    @Test
+    void ownerAddsActiveUserAsMember()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+        when(userLookup.findActiveUserId("target")).thenReturn(Optional.of(9L));
+
+        GroupDetail detail = facade.addMember("runner", GROUP_ID, new AddMemberInput("target"));
+
+        ArgumentCaptor<Membership> saved = ArgumentCaptor.forClass(Membership.class);
+        verify(memberships).save(saved.capture());
+        Membership added = saved.getValue();
+        assertThat(added.getGroupId()).isEqualTo(GROUP_ID);
+        assertThat(added.getUserId()).isEqualTo(9L);
+        assertThat(added.getRole()).isEqualTo(MembershipRole.MEMBER);
+        assertThat(added.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
+        assertThat(added.getDataInfo().getCreatedByObjectId()).contains(USER_ID);
+        assertThat(added.getDataInfo().getCreatedByObjectType()).isEqualTo(DataInfoObjectType.USER);
+        assertThat(detail.myRole()).isEqualTo(MembershipRole.OWNER);
+    }
+
+    @Test
+    void secondaryOwnerMayAddMember()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.SECONDARY_OWNER);
+        when(userLookup.findActiveUserId("target")).thenReturn(Optional.of(9L));
+
+        facade.addMember("runner", GROUP_ID, new AddMemberInput("target"));
+
+        ArgumentCaptor<Membership> saved = ArgumentCaptor.forClass(Membership.class);
+        verify(memberships).save(saved.capture());
+        assertThat(saved.getValue().getRole()).isEqualTo(MembershipRole.MEMBER);
+    }
+
+    @Test
+    void memberMayNotAddAndLoginIsNotLookedUp()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.MEMBER);
+
+        assertThatThrownBy(() -> facade.addMember("runner", GROUP_ID, new AddMemberInput("target")))
+                .isInstanceOf(GroupAccessDeniedException.class);
+        verify(userLookup, never()).findActiveUserId("target");
+        verify(memberships, never()).save(any());
+    }
+
+    @Test
+    void nonMemberOfPublicGroupIsDeniedAndOfPrivateGroupDoesNotSeeIt()
+    {
+        validGroup(GroupVisibility.PUBLIC);
+        assertThatThrownBy(() -> facade.addMember("runner", GROUP_ID, new AddMemberInput("target")))
+                .isInstanceOf(GroupAccessDeniedException.class);
+
+        validGroup(GroupVisibility.PRIVATE);
+        assertThatThrownBy(() -> facade.addMember("runner", GROUP_ID, new AddMemberInput("target")))
+                .isInstanceOf(GroupNotFoundException.class);
+
+        verify(userLookup, never()).findActiveUserId("target");
+        verify(memberships, never()).save(any());
+    }
+
+    @Test
+    void missingOrInvalidGroupIsNotFound()
+    {
+        when(groups.findLockedByIdAndValidTrue(GROUP_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> facade.addMember("runner", GROUP_ID, new AddMemberInput("target")))
+                .isInstanceOf(GroupNotFoundException.class);
+        verify(memberships, never()).save(any());
+    }
+
+    @Test
+    void addingMemberLocksTheGroup()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+        when(userLookup.findActiveUserId("target")).thenReturn(Optional.of(9L));
+
+        facade.addMember("runner", GROUP_ID, new AddMemberInput("target"));
+
+        verify(groups).findLockedByIdAndValidTrue(GROUP_ID);
+        verify(groups, never()).findByIdAndValidTrue(any());
+    }
+
+    @Test
+    void inactiveUserCannotAddMember()
+    {
+        when(userLookup.findActiveUserId("blocked")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> facade.addMember("blocked", GROUP_ID, new AddMemberInput("target")))
+                .isInstanceOf(InactiveUserException.class);
+        verifyNoInteractions(groups, memberships);
+    }
+
+    @Test
+    void unknownOrInactiveLoginIsRejected()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+        when(userLookup.findActiveUserId("ghost")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> facade.addMember("runner", GROUP_ID, new AddMemberInput("ghost")))
+                .isInstanceOf(UnknownUserException.class);
+        verify(memberships, never()).save(any());
+    }
+
+    @Test
+    void loginWithControlCharacterIsUnknownWithoutLookup()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+
+        assertThatThrownBy(() -> facade.addMember("runner", GROUP_ID, new AddMemberInput("a\u0000b")))
+                .isInstanceOf(UnknownUserException.class);
+        verify(userLookup, never()).findActiveUserId("a\u0000b");
+        verify(memberships, never()).save(any());
+    }
+
+    @Test
+    void loginWithSurroundingWhitespaceIsPassedToUserModuleForNormalization()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+        when(userLookup.findActiveUserId("target\n")).thenReturn(Optional.of(9L));
+
+        assertThatCode(() -> facade.addMember("runner", GROUP_ID, new AddMemberInput("target\n")))
+                .doesNotThrowAnyException();
+        verify(memberships).save(any());
+    }
+
+    @Test
+    void activeMemberCannotBeAddedAgain()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+        when(userLookup.findActiveUserId("target")).thenReturn(Optional.of(9L));
+        when(memberships.findCurrentMembership(GROUP_ID, 9L))
+                .thenReturn(Optional.of(membership(9L, MembershipRole.MEMBER)));
+
+        assertThatThrownBy(() -> facade.addMember("runner", GROUP_ID, new AddMemberInput("target")))
+                .isInstanceOf(AlreadyMemberException.class);
+        // The owner adding themselves is rejected the same way.
+        assertThatThrownBy(() -> facade.addMember("runner", GROUP_ID, new AddMemberInput("runner")))
+                .isInstanceOf(AlreadyMemberException.class);
+        verify(memberships, never()).save(any());
+    }
+
     private void actingUserHasRole(MembershipRole role)
     {
         when(memberships.findCurrentMembership(GROUP_ID, USER_ID)).thenReturn(Optional.of(membership(USER_ID, role)));
@@ -437,12 +591,13 @@ class GroupFacadeImplTest
         ReflectionTestUtils.setField(group, "id", GROUP_ID);
         ReflectionTestUtils.setField(group, "version", 0L);
         when(groups.findByIdAndValidTrue(GROUP_ID)).thenReturn(Optional.of(group));
+        when(groups.findLockedByIdAndValidTrue(GROUP_ID)).thenReturn(Optional.of(group));
 
         return group;
     }
 
     /**
-     * Builds a current membership with any role; only the owner factory exists in production code so far.
+     * Builds a current membership with any role; used for every role, including the owner.
      */
     private static Membership membership(long userId, MembershipRole role)
     {

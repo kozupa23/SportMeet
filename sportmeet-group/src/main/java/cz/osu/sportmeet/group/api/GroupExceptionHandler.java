@@ -1,10 +1,12 @@
 package cz.osu.sportmeet.group.api;
 
 import cz.osu.sportmeet.common.application.InvalidInputException;
+import cz.osu.sportmeet.group.application.exception.AlreadyMemberException;
 import cz.osu.sportmeet.group.application.exception.ConcurrentGroupModificationException;
 import cz.osu.sportmeet.group.application.exception.GroupAccessDeniedException;
 import cz.osu.sportmeet.group.application.exception.GroupNotFoundException;
 import cz.osu.sportmeet.group.application.exception.InactiveUserException;
+import cz.osu.sportmeet.group.application.exception.UnknownUserException;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -72,6 +74,30 @@ public final class GroupExceptionHandler
     public ResponseEntity<ProblemDetail> groupNotFound(GroupNotFoundException exception)
     {
         return problem(HttpStatus.NOT_FOUND, "Group not found", exception.getMessage());
+    }
+
+    /**
+     * Reports that the user to add does not exist or is not active; the login is never echoed.
+     *
+     * @param exception user lookup failure
+     * @return HTTP 404 Problem Details response
+     */
+    @ExceptionHandler(UnknownUserException.class)
+    public ResponseEntity<ProblemDetail> unknownUser(UnknownUserException exception)
+    {
+        return problem(HttpStatus.NOT_FOUND, "User not found", exception.getMessage());
+    }
+
+    /**
+     * Reports an attempt to add a user who is already an active member.
+     *
+     * @param exception duplicate membership failure
+     * @return HTTP 409 Problem Details response
+     */
+    @ExceptionHandler(AlreadyMemberException.class)
+    public ResponseEntity<ProblemDetail> alreadyMember(AlreadyMemberException exception)
+    {
+        return problem(HttpStatus.CONFLICT, "Already a member", exception.getMessage());
     }
 
     /**

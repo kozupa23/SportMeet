@@ -1,8 +1,10 @@
 package cz.osu.sportmeet.group.persistence.repository;
 
 import cz.osu.sportmeet.group.persistence.entity.Group;
+import jakarta.persistence.LockModeType;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 
 import java.util.Optional;
 
@@ -23,4 +25,16 @@ public interface GroupRepository extends JpaRepository<Group, Long>
      * @return valid group, or empty if it does not exist or has been invalidated
      */
     Optional<Group> findByIdAndValidTrue(Long id);
+
+    /**
+     * Finds a technically valid group and locks its row until the current transaction ends
+     * ({@code SELECT ... FOR UPDATE}). Membership changes of one group therefore run one after another,
+     * so concurrent attempts see each other's result. The lock does not increase the group version,
+     * because it is a database lock and not an optimistic-locking update.
+     *
+     * @param id group identifier
+     * @return locked valid group, or empty if it does not exist or has been invalidated
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Group> findLockedByIdAndValidTrue(Long id);
 }
