@@ -1,12 +1,14 @@
 package cz.osu.sportmeet.group.application;
 
 import cz.osu.sportmeet.common.application.InvalidInputException;
+import cz.osu.sportmeet.common.application.PageResult;
 import cz.osu.sportmeet.common.persistence.DataInfoObjectType;
 import cz.osu.sportmeet.group.application.dto.AddMemberInput;
 import cz.osu.sportmeet.group.application.dto.CreateGroupInput;
 import cz.osu.sportmeet.group.application.dto.CreatedGroup;
 import cz.osu.sportmeet.group.application.dto.GroupDetail;
 import cz.osu.sportmeet.group.application.dto.GroupMember;
+import cz.osu.sportmeet.group.application.dto.MyGroup;
 import cz.osu.sportmeet.group.application.dto.UpdateGroupInput;
 import cz.osu.sportmeet.group.application.exception.AlreadyMemberException;
 import cz.osu.sportmeet.group.application.exception.ConcurrentGroupModificationException;
@@ -31,6 +33,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -575,6 +581,87 @@ class GroupFacadeImplTest
         verify(memberships, never()).save(any());
     }
 
+    // ---------------------------------------------------------------- my groups (US-04-02 AC11)
+
+    @Test
+    void listsGroupsWithMyRoleFromMemberships()
+    {
+        when(memberships.findCurrentMembershipsOfUser(USER_ID)).thenReturn(List.of(
+                membership(3L, USER_ID, MembershipRole.OWNER),
+                membership(4L, USER_ID, MembershipRole.SECONDARY_OWNER)));
+        Group first = persistedGroup(3L, "Atletika", GroupVisibility.PUBLIC);
+        Group second = persistedGroup(4L, "Florbal", GroupVisibility.PRIVATE);
+        when(groups.findByIdInAndValidTrue(any(), any())).thenReturn(
+                new PageImpl<>(List.of(first, second), PageRequest.of(1, 2), 5));
+
+        PageResult<MyGroup> result = facade.listMyGroups("runner", 1, 2);
+
+        assertThat(result.content()).containsExactly(
+                new MyGroup(3L, "Atletika", GroupVisibility.PUBLIC, MembershipRole.OWNER),
+                new MyGroup(4L, "Florbal", GroupVisibility.PRIVATE, MembershipRole.SECONDARY_OWNER));
+        assertThat(result.page()).isEqualTo(1);
+        assertThat(result.size()).isEqualTo(2);
+        assertThat(result.totalElements()).isEqualTo(5);
+        assertThat(result.totalPages()).isEqualTo(3);
+    }
+
+    @Test
+    void queriesValidGroupsOfMyMembershipsSortedByNameAndId()
+    {
+        when(memberships.findCurrentMembershipsOfUser(USER_ID)).thenReturn(List.of(
+                membership(3L, USER_ID, MembershipRole.OWNER),
+                membership(4L, USER_ID, MembershipRole.MEMBER)));
+        when(groups.findByIdInAndValidTrue(any(), any()))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(1, 5), 0));
+
+        facade.listMyGroups("runner", 1, 5);
+
+        ArgumentCaptor<Collection<Long>> ids = ArgumentCaptor.captor();
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(groups).findByIdInAndValidTrue(ids.capture(), pageable.capture());
+        assertThat(ids.getValue()).containsExactlyInAnyOrder(3L, 4L);
+        assertThat(pageable.getValue())
+                .isEqualTo(PageRequest.of(1, 5, Sort.by(Sort.Order.asc("name"), Sort.Order.asc("id"))));
+    }
+
+    @Test
+    void noMembershipsMeansEmptyPageWithoutGroupQuery()
+    {
+        when(memberships.findCurrentMembershipsOfUser(USER_ID)).thenReturn(List.of());
+
+        PageResult<MyGroup> result = facade.listMyGroups("runner", 0, 20);
+
+        assertThat(result.content()).isEmpty();
+        assertThat(result.totalElements()).isZero();
+        verify(groups, never()).findByIdInAndValidTrue(any(), any());
+    }
+
+    @Test
+    void rejectsInvalidPaging()
+    {
+        assertThatThrownBy(() -> facade.listMyGroups("runner", -1, 20))
+                .isInstanceOf(InvalidInputException.class)
+                .hasMessage("Page must not be negative.");
+        assertThatThrownBy(() -> facade.listMyGroups("runner", 0, 0))
+                .isInstanceOf(InvalidInputException.class)
+                .hasMessage("Page size must be between 1 and 100.");
+        assertThatThrownBy(() -> facade.listMyGroups("runner", 0, 101))
+                .isInstanceOf(InvalidInputException.class)
+                .hasMessage("Page size must be between 1 and 100.");
+        assertThatThrownBy(() -> facade.listMyGroups("runner", Integer.MAX_VALUE, 100))
+                .isInstanceOf(InvalidInputException.class)
+                .hasMessage("Page is too large.");
+        verifyNoInteractions(groups, memberships, userLookup);
+    }
+
+    @Test
+    void inactiveUserCannotListGroups()
+    {
+        when(userLookup.findActiveUserId("runner")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> facade.listMyGroups("runner", 0, 20)).isInstanceOf(InactiveUserException.class);
+    }
+
     private void actingUserHasRole(MembershipRole role)
     {
         when(memberships.findCurrentMembership(GROUP_ID, USER_ID)).thenReturn(Optional.of(membership(USER_ID, role)));
@@ -601,9 +688,28 @@ class GroupFacadeImplTest
      */
     private static Membership membership(long userId, MembershipRole role)
     {
-        Membership membership = Membership.owner(GROUP_ID, userId, CREATED_AT);
+        return membership(GROUP_ID, userId, role);
+    }
+
+    /**
+     * Builds a current membership of a user in the given group.
+     */
+    private static Membership membership(long groupId, long userId, MembershipRole role)
+    {
+        Membership membership = Membership.owner(groupId, userId, CREATED_AT);
         ReflectionTestUtils.setField(membership, "role", role);
 
         return membership;
+    }
+
+    /**
+     * Builds a valid persisted group with the given identifier.
+     */
+    private static Group persistedGroup(long id, String name, GroupVisibility visibility)
+    {
+        Group group = Group.create(name, null, visibility, 30L, CREATED_AT);
+        ReflectionTestUtils.setField(group, "id", id);
+
+        return group;
     }
 }

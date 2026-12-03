@@ -1,7 +1,7 @@
 # sportmeet-group
 
 Modul vlastní sportovní skupiny a členství v nich (role `OWNER`, `SECONDARY_OWNER`, `MEMBER`).
-Veřejné endpointy jsou pod `/api/v1/groups` a vyžadují přihlášení:
+Veřejné endpointy jsou pod `/api/v1/groups` a `/api/v1/users/me/groups` a vyžadují přihlášení:
 
 - `POST /api/v1/groups` – založení skupiny (navíc CSRF token),
 - `GET /api/v1/groups/{id}` – detail skupiny; aktuální členové vidí i seznam členů, nečlen jen základní údaje
@@ -13,6 +13,8 @@ Veřejné endpointy jsou pod `/api/v1/groups` a vyžadují přihlášení:
   (navíc CSRF token). `201` vrací detail skupiny, `404 User not found`, `409 Already a member`.
   Vznik členství, včetně zakladatele při `POST /api/v1/groups`, se zapisuje do `T_GROUP_HISTORY`
   ve stejné transakci.
+- `GET /api/v1/users/me/groups` – moje skupiny (aktivní členství v platných skupinách) s rolí, stránkovaně
+  (`page`, `size` 1–100), seřazené podle názvu.
 
 Identitu přihlášeného uživatele získává výhradně přes veřejný kontrakt modulu `user`
 (`cz.osu.sportmeet.user.api.lookup.UserLookupFacade`); do interních balíčků modulu `user` nesahá.

@@ -25,7 +25,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * @since 0.1.0
  */
 @NullMarked
-@RestControllerAdvice(assignableTypes = GroupController.class)
+@RestControllerAdvice(assignableTypes = {GroupController.class, CurrentUserGroupsController.class})
 public final class GroupExceptionHandler
 {
     /**
@@ -125,14 +125,21 @@ public final class GroupExceptionHandler
     }
 
     /**
-     * Rejects a group identifier in the URL that is not a number, for example {@code /api/v1/groups/abc}.
+     * Rejects a URL value that is not a number: non-numeric paging parameters, for example
+     * {@code /api/v1/users/me/groups?page=abc}, or a group identifier such as {@code /api/v1/groups/abc}.
      *
+     * @param exception type mismatch of a request parameter or path variable
      * @return HTTP 400 Problem Details response
      */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    public ResponseEntity<ProblemDetail> invalidIdentifier()
+    public ResponseEntity<ProblemDetail> invalidNumber(MethodArgumentTypeMismatchException exception)
     {
-        return problem(HttpStatus.BAD_REQUEST, "Invalid group request", "Group identifier must be a number.");
+        String name = exception.getName();
+        String detail = "page".equals(name) || "size".equals(name)
+                ? "Paging parameters must be numbers."
+                : "Group identifier must be a number.";
+
+        return problem(HttpStatus.BAD_REQUEST, "Invalid group request", detail);
     }
 
     private static ResponseEntity<ProblemDetail> problem(HttpStatus status, String title, String detail)

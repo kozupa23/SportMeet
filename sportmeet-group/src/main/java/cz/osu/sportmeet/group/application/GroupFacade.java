@@ -1,9 +1,11 @@
 package cz.osu.sportmeet.group.application;
 
+import cz.osu.sportmeet.common.application.PageResult;
 import cz.osu.sportmeet.group.application.dto.AddMemberInput;
 import cz.osu.sportmeet.group.application.dto.CreateGroupInput;
 import cz.osu.sportmeet.group.application.dto.CreatedGroup;
 import cz.osu.sportmeet.group.application.dto.GroupDetail;
+import cz.osu.sportmeet.group.application.dto.MyGroup;
 import cz.osu.sportmeet.group.application.dto.UpdateGroupInput;
 import org.jspecify.annotations.NullMarked;
 
@@ -91,4 +93,17 @@ public interface GroupFacade
      *                                                                                 an active member
      */
     GroupDetail addMember(String login, Long groupId, AddMemberInput input);
+
+    /**
+     * Lists the valid groups the signed-in user is a current member of, sorted by name and then by identifier.
+     *
+     * @param login login of the signed-in user, taken from the session
+     * @param page  zero-based page number
+     * @param size  page size, from 1 to 100
+     * @return requested page of groups with the user's role in each
+     * @throws cz.osu.sportmeet.common.application.InvalidInputException          if the paging is invalid
+     * @throws cz.osu.sportmeet.group.application.exception.InactiveUserException if the user is not active
+     * @since 0.1.0
+     */
+    PageResult<MyGroup> listMyGroups(String login, int page, int size);
 }

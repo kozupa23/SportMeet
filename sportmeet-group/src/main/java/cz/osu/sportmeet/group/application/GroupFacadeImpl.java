@@ -2,6 +2,7 @@ package cz.osu.sportmeet.group.application;
 
 import com.google.common.base.Preconditions;
 import cz.osu.sportmeet.common.application.InvalidInputException;
+import cz.osu.sportmeet.common.application.PageResult;
 import cz.osu.sportmeet.common.application.TextInput;
 import cz.osu.sportmeet.common.persistence.DataInfoObjectType;
 import cz.osu.sportmeet.group.application.dto.AddMemberInput;
@@ -9,6 +10,7 @@ import cz.osu.sportmeet.group.application.dto.CreateGroupInput;
 import cz.osu.sportmeet.group.application.dto.CreatedGroup;
 import cz.osu.sportmeet.group.application.dto.GroupDetail;
 import cz.osu.sportmeet.group.application.dto.GroupMember;
+import cz.osu.sportmeet.group.application.dto.MyGroup;
 import cz.osu.sportmeet.group.application.dto.UpdateGroupInput;
 import cz.osu.sportmeet.group.application.exception.AlreadyMemberException;
 import cz.osu.sportmeet.group.application.exception.ConcurrentGroupModificationException;
@@ -27,6 +29,9 @@ import cz.osu.sportmeet.user.api.lookup.UserSummary;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,6 +40,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -56,6 +62,8 @@ import java.util.stream.Collectors;
 @Service
 public class GroupFacadeImpl implements GroupFacade
 {
+    static final int MAX_PAGE_SIZE = 100;
+
     private static final Locale CZECH = Locale.forLanguageTag("cs-CZ");
 
     /** Roles allowed to add members to a group. */
@@ -232,6 +240,45 @@ public class GroupFacadeImpl implements GroupFacade
         membershipRepository.save(Membership.member(groupId, targetId, userId, OffsetDateTime.now(ZoneOffset.UTC)));
 
         return detail(group, role, currentMembers(groupId));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public PageResult<MyGroup> listMyGroups(String login, int page, int size)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+
+        // Paging is validated before the account check, like the user history.
+        InvalidInputException.check(page >= 0, "Page must not be negative.");
+        InvalidInputException.check(size >= 1 && size <= MAX_PAGE_SIZE, "Page size must be between 1 and 100.");
+        // Spring Data computes the offset as page * size and fails for an offset above Integer.MAX_VALUE.
+        InvalidInputException.check(page <= Integer.MAX_VALUE / size, "Page is too large.");
+
+        Long userId = groupAccess.activeUserId(login);
+        Map<Long, MembershipRole> roles = new HashMap<>();
+        for (Membership membership : membershipRepository.findCurrentMembershipsOfUser(userId))
+        {
+            // Duplicate current memberships are inconsistent data; the first one wins instead of failing.
+            roles.putIfAbsent(membership.getGroupId(), membership.getRole());
+        }
+        if (roles.isEmpty())
+        {
+            return new PageResult<>(List.of(), page, size, 0, 0);
+        }
+
+        PageRequest ordered = PageRequest.of(page, size, Sort.by(Sort.Order.asc("name"), Sort.Order.asc("id")));
+        Page<Group> result = groupRepository.findByIdInAndValidTrue(roles.keySet(), ordered);
+
+        List<MyGroup> content = result.getContent().stream()
+                .map(group -> new MyGroup(group.getId(), group.getName(), group.getVisibility(),
+                        roles.get(group.getId())))
+                .toList();
+
+        return new PageResult<>(content, result.getNumber(), result.getSize(), result.getTotalElements(),
+                result.getTotalPages());
     }
 
     /**

@@ -5,12 +5,14 @@ import cz.osu.sportmeet.group.api.dto.CreateGroupRequest;
 import cz.osu.sportmeet.group.api.dto.GroupDetailResponse;
 import cz.osu.sportmeet.group.api.dto.GroupResponse;
 import cz.osu.sportmeet.group.api.dto.MemberResponse;
+import cz.osu.sportmeet.group.api.dto.MyGroupResponse;
 import cz.osu.sportmeet.group.api.dto.UpdateGroupRequest;
 import cz.osu.sportmeet.group.application.dto.AddMemberInput;
 import cz.osu.sportmeet.group.application.dto.CreateGroupInput;
 import cz.osu.sportmeet.group.application.dto.CreatedGroup;
 import cz.osu.sportmeet.group.application.dto.GroupDetail;
 import cz.osu.sportmeet.group.application.dto.GroupMember;
+import cz.osu.sportmeet.group.application.dto.MyGroup;
 import cz.osu.sportmeet.group.application.dto.UpdateGroupInput;
 import org.jspecify.annotations.NullMarked;
 
@@ -46,6 +48,11 @@ final class GroupApiMapper
         return new GroupDetailResponse(group.id(), group.name(), group.description(), group.visibility(),
                 group.version(), group.myRole(),
                 members == null ? null : members.stream().map(GroupApiMapper::toResponse).toList());
+    }
+
+    static MyGroupResponse toResponse(MyGroup group)
+    {
+        return new MyGroupResponse(group.id(), group.name(), group.visibility(), group.myRole());
     }
 
     static UpdateGroupInput toInput(UpdateGroupRequest request)
