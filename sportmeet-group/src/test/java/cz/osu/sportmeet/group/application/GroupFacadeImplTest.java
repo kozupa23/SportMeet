@@ -31,9 +31,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -430,7 +432,7 @@ class GroupFacadeImplTest
     @Test
     void ownerAddsActiveUserAsMember()
     {
-        validGroup(GroupVisibility.PRIVATE);
+        Group group = validGroup(GroupVisibility.PRIVATE);
         actingUserHasRole(MembershipRole.OWNER);
         when(userLookup.findActiveUserId("target")).thenReturn(Optional.of(9L));
 
@@ -446,6 +448,35 @@ class GroupFacadeImplTest
         assertThat(added.getDataInfo().getCreatedByObjectId()).contains(USER_ID);
         assertThat(added.getDataInfo().getCreatedByObjectType()).isEqualTo(DataInfoObjectType.USER);
         assertThat(detail.myRole()).isEqualTo(MembershipRole.OWNER);
+        // The forced version increment happens at commit, so the response already carries the next version.
+        assertThat(detail.version()).isEqualTo(group.getVersion() + 1);
+    }
+
+    @Test
+    void concurrentInsertCaughtByDatabaseIsConflict()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+        when(userLookup.findActiveUserId("target")).thenReturn(Optional.of(9L));
+        when(memberships.save(any(Membership.class))).thenThrow(
+                new DataIntegrityViolationException("duplicate",
+                        new RuntimeException("hibernate", new SQLException("duplicate key", "23505"))));
+
+        assertThatThrownBy(() -> facade.addMember("runner", GROUP_ID, new AddMemberInput("target")))
+                .isInstanceOf(ConcurrentGroupModificationException.class);
+    }
+
+    @Test
+    void otherIntegrityFailureIsNotReportedAsConflict()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+        when(userLookup.findActiveUserId("target")).thenReturn(Optional.of(9L));
+        DataIntegrityViolationException failure = new DataIntegrityViolationException("history failed");
+        when(memberships.save(any(Membership.class))).thenThrow(failure);
+
+        assertThatThrownBy(() -> facade.addMember("runner", GROUP_ID, new AddMemberInput("target")))
+                .isSameAs(failure);
     }
 
     @Test
@@ -492,7 +523,7 @@ class GroupFacadeImplTest
     @Test
     void missingOrInvalidGroupIsNotFound()
     {
-        when(groups.findLockedByIdAndValidTrue(GROUP_ID)).thenReturn(Optional.empty());
+        when(groups.findForMembershipChangeByIdAndValidTrue(GROUP_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> facade.addMember("runner", GROUP_ID, new AddMemberInput("target")))
                 .isInstanceOf(GroupNotFoundException.class);
@@ -500,7 +531,7 @@ class GroupFacadeImplTest
     }
 
     @Test
-    void addingMemberLocksTheGroup()
+    void addingMemberUsesOptimisticGroupLoad()
     {
         validGroup(GroupVisibility.PRIVATE);
         actingUserHasRole(MembershipRole.OWNER);
@@ -508,7 +539,7 @@ class GroupFacadeImplTest
 
         facade.addMember("runner", GROUP_ID, new AddMemberInput("target"));
 
-        verify(groups).findLockedByIdAndValidTrue(GROUP_ID);
+        verify(groups).findForMembershipChangeByIdAndValidTrue(GROUP_ID);
         verify(groups, never()).findByIdAndValidTrue(any());
     }
 
@@ -591,7 +622,7 @@ class GroupFacadeImplTest
         ReflectionTestUtils.setField(group, "id", GROUP_ID);
         ReflectionTestUtils.setField(group, "version", 0L);
         when(groups.findByIdAndValidTrue(GROUP_ID)).thenReturn(Optional.of(group));
-        when(groups.findLockedByIdAndValidTrue(GROUP_ID)).thenReturn(Optional.of(group));
+        when(groups.findForMembershipChangeByIdAndValidTrue(GROUP_ID)).thenReturn(Optional.of(group));
 
         return group;
     }

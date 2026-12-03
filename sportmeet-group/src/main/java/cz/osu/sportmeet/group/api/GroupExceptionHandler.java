@@ -8,6 +8,7 @@ import cz.osu.sportmeet.group.application.exception.GroupNotFoundException;
 import cz.osu.sportmeet.group.application.exception.InactiveUserException;
 import cz.osu.sportmeet.group.application.exception.UnknownUserException;
 import org.jspecify.annotations.NullMarked;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -62,6 +63,19 @@ public final class GroupExceptionHandler
     public ResponseEntity<ProblemDetail> concurrentModification(ConcurrentGroupModificationException exception)
     {
         return problem(HttpStatus.CONFLICT, "Group modified concurrently", exception.getMessage());
+    }
+
+    /**
+     * Reports a conflict detected only when the transaction commits, for example the version check forced by
+     * adding a member. It is answered exactly like a conflict detected earlier in the facade.
+     *
+     * @param exception concurrency failure raised at commit
+     * @return HTTP 409 Problem Details response
+     */
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    public ResponseEntity<ProblemDetail> concurrencyFailure(ConcurrencyFailureException exception)
+    {
+        return concurrentModification(new ConcurrentGroupModificationException(exception));
     }
 
     /**

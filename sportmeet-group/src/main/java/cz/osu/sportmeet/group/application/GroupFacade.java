@@ -72,6 +72,9 @@ public interface GroupFacade
     /**
      * Adds an existing active user to a valid group as an active {@code MEMBER}; only the {@code OWNER}
      * or {@code SECONDARY_OWNER} of the group may do so. The change is recorded in the group history.
+     * A successful call increases the group version by one. A conflict detected only when the transaction
+     * commits leaves the transactional proxy as Spring {@code ConcurrencyFailureException}, which is mapped
+     * to HTTP 409 like {@code ConcurrentGroupModificationException}.
      *
      * @param login   login of the signed-in user, taken from the session
      * @param groupId group identifier
@@ -89,6 +92,10 @@ public interface GroupFacade
      *                                                                                 the login exists
      * @throws cz.osu.sportmeet.group.application.exception.AlreadyMemberException     if the user already is
      *                                                                                 an active member
+     * @throws cz.osu.sportmeet.group.application.exception.ConcurrentGroupModificationException if a concurrent
+     *                                                                                 change was detected
+     *                                                                                 while inserting the
+     *                                                                                 membership
      */
     GroupDetail addMember(String login, Long groupId, AddMemberInput input);
 }

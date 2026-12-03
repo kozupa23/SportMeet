@@ -5,12 +5,14 @@ import cz.osu.sportmeet.group.application.dto.AddMemberInput;
 import cz.osu.sportmeet.group.application.dto.CreateGroupInput;
 import cz.osu.sportmeet.group.application.dto.GroupDetail;
 import cz.osu.sportmeet.group.application.exception.AlreadyMemberException;
+import cz.osu.sportmeet.group.application.exception.ConcurrentGroupModificationException;
 import cz.osu.sportmeet.user.persistence.entity.User;
 import cz.osu.sportmeet.user.persistence.repository.UserRepository;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -30,7 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * US-04-04 AC12: concurrent attempts to add the same user create exactly one active membership.
  * The test is deliberately not transactional, so every thread runs its own transaction. On H2 there is no partial
- * unique index, so only the pessimistic lock on the group row serializes the attempts.
+ * unique index, so only the optimistic version check of the group row (forced increment) protects against duplicates.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -63,6 +65,9 @@ class GroupMembershipConcurrencyTest
                 User.create(target, "Target", target + "@example.com", "encoded", now)).getId();
         Long groupId = groupFacade.createGroup(owner, new CreateGroupInput("Concurrent", null, null)).id();
 
+        Long versionBefore = jdbcTemplate.queryForObject(
+                "SELECT VERSION FROM T_GROUP WHERE ID = ?", Long.class, groupId);
+
         CountDownLatch start = new CountDownLatch(1);
         List<Future<GroupDetail>> attempts = new ArrayList<>();
         // Closing the executor waits until every attempt has finished.
@@ -81,32 +86,38 @@ class GroupMembershipConcurrencyTest
         }
 
         int succeeded = 0;
-        int alreadyMember = 0;
+        int conflicts = 0;
         List<Throwable> unexpected = new ArrayList<>();
         for (Future<GroupDetail> attempt : attempts)
         {
             try
             {
-                attempt.get();
+                GroupDetail added = attempt.get();
                 succeeded++;
+                assertThat(added.version()).isEqualTo(versionBefore + 1);
             } catch (ExecutionException exception)
             {
-                if (exception.getCause() instanceof AlreadyMemberException)
+                Throwable cause = exception.getCause();
+                if (cause instanceof AlreadyMemberException
+                        || cause instanceof ConcurrentGroupModificationException
+                        || cause instanceof ConcurrencyFailureException)
                 {
-                    alreadyMember++;
+                    conflicts++;
                 }
                 else
                 {
-                    unexpected.add(exception.getCause());
+                    unexpected.add(cause);
                 }
             }
         }
 
         assertThat(unexpected).isEmpty();
         assertThat(succeeded).isEqualTo(1);
-        assertThat(alreadyMember).isEqualTo(THREADS - 1);
+        assertThat(conflicts).isEqualTo(THREADS - 1);
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM T_GROUP_MEMBERSHIP WHERE GROUP_ID = ? AND USER_ID = ? AND STATUS = 'ACTIVE'",
                 Integer.class, groupId, targetId)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT VERSION FROM T_GROUP WHERE ID = ?", Long.class, groupId))
+                .isEqualTo(versionBefore + 1);
     }
 }
