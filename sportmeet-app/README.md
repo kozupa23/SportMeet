@@ -2,7 +2,7 @@
 
 ## Účel modulu
 
-`sportmeet-app` je spustitelná Spring Boot aplikace a vstupní bod backendu SportMeet. Sestavuje ostatní backendové moduly do jednoho procesu, obsahuje konfiguraci autentizace a HTTP sessions a spravuje databázové migrace.
+`sportmeet-app` je spustitelná Spring Boot aplikace a vstupní bod backendu SportMeet. Sestavuje ostatní backendové moduly do jednoho procesu, obsahuje konfiguraci autentizace, HTTP sessions a odchozího SMTP a spravuje databázové migrace.
 
 Jde o **composition root** modulárního monolitu – business pravidla uživatelských účtů zůstávají ve `sportmeet-user`.
 
@@ -16,9 +16,10 @@ src/
 │   ├── java/cz/osu/sportmeet/
 │   │   ├── SportMeetApplication.java  # Spring Boot entry point
 │   │   ├── api/                       # Autentizační REST endpointy a DTO
-│   │   └── config/                    # Spring Security a UserDetailsService
+│   │   └── config/                    # Spring Security, UserDetailsService a mail/SmtpEmailSender
 │   └── resources/
-│       ├── application.properties     # Konfigurace aplikace
+│       ├── application.properties     # Základní konfigurace včetně bezpečného SMTP
+│       ├── application-local.properties # Lokální profil
 │       └── db/migration/              # Flyway SQL migrace
 └── test/
     ├── java/cz/osu/sportmeet/        # HTTP, persistence a integrační testy
@@ -37,6 +38,7 @@ src/
 | Sessions | Spring Session JDBC nad relační databází |
 | HTTP API | `AuthController` a Spring Security autentizační filtry |
 | Persistence infrastruktura | Datasource, Flyway migrace |
+| Odchozí e-maily | `SmtpEmailSender` používající `JavaMailSender`; kontrakt v `sportmeet-common` |
 | Ověřování architektury | ArchUnit testy |
 
 ### Autentizační API
@@ -47,6 +49,20 @@ src/
 - Odhlášení zpracovává rovněž Spring Security podle konfigurace v `SecurityConfiguration`.
 
 Při úpravách bezpečnosti zachovávat stávající session-based přístup a ověřovat chování CSRF a cookies.
+
+## Odesílání e-mailů
+
+`SmtpEmailSender` v `cz.osu.sportmeet.config.mail` je technický adaptér rozhraní `EmailSender` z modulu `sportmeet-common`. Používá Spring `JavaMailSender` pro odesílání textových transakčních e-mailů. Infrastruktura neobsahuje business logiku obnovy hesel ani pozvánek do skupin a neposkytuje veřejný endpoint pro libovolné rozesílání.
+
+Mail službu budou moci využít například `sportmeet-user` (obnova hesla) a `sportmeet-group` (pozvánka pro registrovaného i neregistrovaného příjemce). Konkrétní modul odpovídá za oprávnění k odeslání, podobu obsahu, ochranu proti zneužití a správu případných tokenů.
+
+### Produkční konfigurace
+
+Bez profilu `local` vyžaduje `application.properties` SMTP autentizaci, STARTTLS a ověřování identity serveru. Připojení se nastavuje pomocí `SMTP_HOST`, `SMTP_PORT` (výchozí 587), `SMTP_USERNAME`, `SMTP_PASSWORD` a `MAIL_FROM`. Přístupové údaje nepatří do repozitáře. Konfigurace neumožňuje tichý přechod na nešifrovaný SMTP přenos.
+
+Odeslání je zatím **synchronní**. Úspěšné volání potvrzuje přijetí zprávy SMTP transportem, nikoliv doručení do cílové schránky. Odesílající use case musí řešit pořadí databázové transakce a odeslání i následky případného selhání SMTP.
+
+Další podrobnosti a bezpečnostní omezení jsou v [`docs/EMAIL_SENDING.md`](../docs/EMAIL_SENDING.md).
 
 ## Databázové migrace
 
@@ -65,7 +81,8 @@ Aplikované Flyway migrace neupravovat. Při změně schématu přidat další v
 
 - Modul závisí na `sportmeet-user` a přes něj využívá také `sportmeet-common`.
 - Jako jediný backendový modul obsahuje hlavní Spring Boot entry point.
-- Konfigurace Spring Security a Spring Session patří sem; doménovou správu uživatele řeší `sportmeet-user`.
+- Konfigurace Spring Security, Spring Session a SMTP patří sem; doménovou správu uživatele řeší `sportmeet-user`.
+- Implementace `EmailSender` je infrastrukturní adaptér; obsah a pravidla konkrétních e-mailů zůstávají v příslušných doménových modulech.
 - Při integraci nových modulů zde přidávat pouze potřebné zapojení a infrastrukturu, nikoliv přenášet jejich business logiku do `sportmeet-app`.
 
 ## Spuštění a testování
