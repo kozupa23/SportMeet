@@ -66,7 +66,7 @@ Další podrobnosti a bezpečnostní omezení jsou v [`docs/EMAIL_SENDING.md`](.
 
 ## Databázové migrace
 
-Migrace se nacházejí v `src/main/resources/db/migration`:
+Migrace se nacházejí v `src/main/resources/db/migration`; migrace závislé na databázi jsou v `src/main/resources/db/vendor/{vendor}` (`postgresql`, `h2`):
 
 | Migrace | Účel |
 |---|---|
@@ -74,6 +74,9 @@ Migrace se nacházejí v `src/main/resources/db/migration`:
 | `V2__create_user.sql` | Uživatelské účty |
 | `V3__create_spring_session.sql` | Tabulky Spring Session JDBC |
 | `V4__create_user_history.sql` | Historie změn uživatele |
+| `V5__create_group.sql` | Sportovní skupiny a členství |
+| `V5_1__create_group_membership_rules.sql` | Pravidla členství přes částečné unikátní indexy (jen PostgreSQL; verze pro H2 je prázdná) |
+| `V6__create_group_history.sql` | Historie změn skupin |
 
 Aplikované Flyway migrace neupravovat. Při změně schématu přidat další verzovanou migraci.
 
