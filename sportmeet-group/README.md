@@ -2,7 +2,7 @@
 
 ## Účel modulu
 
-`sportmeet-group` vlastní sportovní skupiny, členství uživatelů v nich a historii změn skupin. Aktuálně zajišťuje založení skupiny přihlášeným uživatelem, který se stává jejím jediným aktivním vlastníkem (`OWNER`), zobrazení detailu skupiny v rozsahu, který přihlášenému uživateli dovoluje jeho členství, úpravu názvu, popisu a viditelnosti skupiny vlastníkem, přímé přidání registrovaného uživatele do skupiny a přehled skupin přihlášeného uživatele („moje skupiny“). Změny skupiny i vznik členství se zapisují do historie.
+`sportmeet-group` vlastní sportovní skupiny, členství uživatelů v nich a historii změn skupin. Aktuálně zajišťuje založení skupiny přihlášeným uživatelem, který se stává jejím jediným aktivním vlastníkem (`OWNER`), zobrazení detailu skupiny v rozsahu, který přihlášenému uživateli dovoluje jeho členství, úpravu názvu, popisu a viditelnosti skupiny vlastníkem, přímé přidání registrovaného uživatele do skupiny, odebrání člena vlastníkem a přehled skupin přihlášeného uživatele („moje skupiny“). Změny skupiny, vznik i ukončení členství se zapisují do historie.
 
 Modul obsahuje pravidla a data související se skupinami. Identitu přihlášeného uživatele a zobrazovaná jména členů získává výhradně přes veřejný kontrakt `cz.osu.sportmeet.user.api.lookup.UserLookupFacade` modulu `sportmeet-user`; do jeho interních balíčků nesahá. Konfiguraci Spring Security, HTTP session a CSRF spravuje `sportmeet-app`.
 
@@ -47,9 +47,10 @@ Skupina (`Group`) a členství (`Membership`) jsou samostatné entity. Členstv�
 | `GET` | `/api/v1/groups/{id}` | Detail skupiny v rozsahu podle členství přihlášeného uživatele |
 | `PATCH` | `/api/v1/groups/{id}` | Úprava názvu, popisu a viditelnosti skupiny (jen `OWNER`) |
 | `POST` | `/api/v1/groups/{id}/members` | Přímé přidání registrovaného uživatele do skupiny (`OWNER`, `SECONDARY_OWNER`) |
+| `DELETE` | `/api/v1/groups/{id}/members/{userId}` | Odebrání člena ze skupiny (ukončení členství; jen `OWNER` a jen role `MEMBER`) |
 | `GET` | `/api/v1/users/me/groups` | Stránkovaný přehled skupin přihlášeného uživatele s jeho rolí |
 
-Všechny endpointy vyžadují přihlášení (session cookie `SESSION`), `POST` a `PATCH` navíc CSRF token. Přihlášení, odhlášení a získání CSRF tokenu zajišťuje `sportmeet-app`, nikoliv tento modul.
+Všechny endpointy vyžadují přihlášení (session cookie `SESSION`), `POST`, `PATCH` a `DELETE` navíc CSRF token. Přihlášení, odhlášení a získání CSRF tokenu zajišťuje `sportmeet-app`, nikoliv tento modul.
 
 Vlastník skupiny se **nikdy nebere z těla požadavku** – vždy pochází z autentizované session. Odpověď na založení obsahuje pouze `id`, `name`, `description` a `visibility`.
 
@@ -58,6 +59,8 @@ Detail skupiny vidí aktuální členové celý: včetně své role (`myRole`) a
 Skupinu smí upravit jen její `OWNER`. Ostatní členové i nečlen veřejné skupiny dostanou `403`, nečlen soukromé skupiny `404` (stejně jako u detailu). Tělo úpravy musí obsahovat `version` z detailu. Pokud se skupina mezitím změnila, vrací `409` a novější data se nepřepíší.
 
 Člena přidává `OWNER` nebo `SECONDARY_OWNER` podle loginu uživatele. Přidaný uživatel musí být registrovaný a aktivní, jinak `404 User not found`. Aktuální člen nejde přidat podruhé (`409 Already a member`). Bývalý člen může být přidán znovu: vznikne nové členství a staré zůstane jako historie. Oprávnění se ověřuje dřív než login, takže uživatel bez oprávnění nezjistí, které loginy existují. Odpovědí je detail skupiny s novým členem a s `version` zvýšenou o jedna. Přidání nevyžaduje `version` od klienta, ale souběžná změna skupiny nebo jejích členů vrací `409 Group modified concurrently`.
+
+Člena odebírá `OWNER` podle `userId` (z `members[].userId` v detailu). Členství se nemaže: přejde z `ACTIVE` na `ENDED`, dostane `ENDED_AT` a zůstane jako historie (`valid` zůstává `true`); ukončení se zapíše do historie ve stejné transakci. Pravidla „kdo smí odebrat koho“ jsou na jednom místě, v konstantě `GroupFacadeImpl.REMOVABLE_ROLES`, a zatím povolují jen `OWNER` → `MEMBER`. Ostatní kombinace (odebrání `SECONDARY_OWNER` vlastníkem a jakékoli odebírání zástupcem vlastníka) čekají na rozhodnutí týmu (D-03) a jsou zakázané; po rozhodnutí se změní jeden řádek konstanty a testy. Odebrání vlastníka je zakázané vždy: je to samostatná kontrola mimo matici, aby ji žádná úprava matice nemohla povolit, a skupina tak nikdy nezůstane bez aktivního `OWNER`. Role, která nesmí odebírat nikoho, dostane `403`, nečlen soukromé skupiny `404`. Teprve potom se hledá cíl: bez platného členství `404 Member not found`, jen ukončené `409 Membership already ended`, vlastník nebo role mimo matici `409 Member cannot be removed`. Uživatel bez oprávnění tak nezjistí, kdo je členem. Odpovědí je detail skupiny bez odebraného člena a s `version` zvýšenou o jedna. Souběh řeší stejně jako přidání člena (`409 Group modified concurrently`); dva současné pokusy odebrat téhož člena vždy skončí jedním ukončením a jedním záznamem historie.
 
 Přehled „moje skupiny“ obsahuje platné skupiny, ve kterých má přihlášený uživatel aktuální členství, a jeho roli v každé z nich. Ukončená členství a zneplatněné skupiny v něm nejsou. Je stránkovaný (`page` od 0, `size` 1–100, výchozí 20) a seřazený podle názvu, při shodě podle ID. Endpoint leží pod `/api/v1/users/me`, protože jde o pohled na přihlášeného uživatele, ale data i logika patří tomuto modulu.
 
@@ -68,7 +71,7 @@ Detail požadavků, odpovědí a stavových kódů je v [dokumentaci REST API](.
 - `GroupController` – HTTP endpointy `/api/v1/groups`; přebírá přihlášeného uživatele z `Principal`.
 - `CurrentUserGroupsController` – HTTP endpoint `/api/v1/users/me/groups` (moje skupiny).
 - `GroupExceptionHandler` – převod chyb na `ProblemDetail`, platí pouze pro `GroupController` a `CurrentUserGroupsController`.
-- `GroupFacade` / `GroupFacadeImpl` – use casy založení, detailu a úpravy skupiny, přidání člena a přehledu mých skupin, transakce a koordinace ostatních komponent.
+- `GroupFacade` / `GroupFacadeImpl` – use casy založení, detailu a úpravy skupiny, přidání a odebrání člena a přehledu mých skupin, transakce a koordinace ostatních komponent.
 - `GroupAccess` – zjistí ID přihlášeného aktivního uživatele, jeho aktuální roli ve skupině a zda skupinu vůbec smí vidět (`visibleRole`); o tom, co role smí, rozhodují jednotlivé use casy.
 - `GroupValidator` – ořezání a validace názvu a popisu, výchozí viditelnost.
 - `GroupHistoryRecorder` – zapisuje každou změněnou vlastnost skupiny (`GroupAttributeChanged`) i změnu členství (`MembershipChanged`) do `T_GROUP_HISTORY` ve stejné transakci jako změnu.
@@ -78,9 +81,13 @@ Detail požadavků, odpovědí a stavových kódů je v [dokumentaci REST API](.
 - `GroupAccessDeniedException` – uživatel skupinu vidí, ale nemá pro operaci potřebnou roli.
 - `UnknownUserException` – přidávaný uživatel neexistuje nebo není aktivní (login se v odpovědi nevrací).
 - `AlreadyMemberException` – přidávaný uživatel už je aktuálním členem skupiny.
+- `MemberNotFoundException` – uživatel ve skupině nemá žádné platné členství (`404`).
+- `MembershipAlreadyEndedException` – uživatel nemá aktuální členství, ale má ukončené (`409`).
+- `MemberNotRemovableException` – odebíraný je vlastník, nebo má roli, kterou odebírající podle `REMOVABLE_ROLES` odebrat nesmí (`409`; dvě různé zprávy).
 - `ConcurrentGroupModificationException` – změna vychází ze zastaralé `version` nebo narazila na souběžnou změnu skupiny či jejích členů.
-- `Group`, `Membership` – JPA entity; tovární metody `Group.create()`, `Membership.owner()` a `Membership.member()` vytvářejí platný počáteční stav, metody `Group.changeName()`/`changeDescription()`/`changeVisibility()` při skutečné změně vyvolají `GroupAttributeChanged`, vznik členství vyvolá `MembershipChanged` (stav a role).
-- `GroupHistory`, `GroupHistoryAttribute` – záznam historie a výčet sledovaných vlastností; u změn členství (`MEMBERSHIP_STATUS`, `MEMBERSHIP_ROLE`) identifikuje dotčeného člena `MEMBER_USER_ID`. Události členství se publikují jen při `save*` přes repository, další operace se členstvím (ukončení, změna role) proto musí ukládat přes repository.
+- `Group`, `Membership` – JPA entity; tovární metody `Group.create()`, `Membership.owner()` a `Membership.member()` vytvářejí platný počáteční stav, metody `Group.changeName()`/`changeDescription()`/`changeVisibility()` při skutečné změně vyvolají `GroupAttributeChanged`, vznik členství vyvolá `MembershipChanged` (stav a role). `Membership.end()` ukončí aktuální členství (`ACTIVE` → `ENDED`, vyplní `ENDED_AT`) a vyvolá `MembershipChanged`; odmítne už ukončené členství, roli `OWNER` a čas ukončení před vznikem členství.
+- `GroupFacadeImpl.REMOVABLE_ROLES` – matice „kdo smí odebrat koho“, dnes jen `OWNER` → `MEMBER`; role bez záznamu nesmí odebírat nikoho. Ochrana vlastníka je samostatná kontrola v `removeMember`, mimo matici.
+- `GroupHistory`, `GroupHistoryAttribute` – záznam historie a výčet sledovaných vlastností; u změn členství (`MEMBERSHIP_STATUS`, `MEMBERSHIP_ROLE`) identifikuje dotčeného člena `MEMBER_USER_ID` a konkrétní období členství `MEMBERSHIP_ID` (cizí klíč na `T_GROUP_MEMBERSHIP`, migrace `V7`); `MEMBER_USER_ID` samo by nestačilo, protože člen může skupinu opustit a vstoupit znovu a každý pobyt je samostatné členství. U změn vlastností skupiny je `MEMBERSHIP_ID` prázdné, což hlídá kontrolní omezení v databázi; u změn členství ho vyžaduje aplikace. Události členství se publikují jen při `save*` přes repository, další operace se členstvím (změna role) proto musí ukládat přes repository stejně jako ukončení.
 - `GroupVisibility`, `MembershipRole`, `MembershipStatus` – doménové výčty; pořadí konstant `MembershipRole` (od nejvyšší role) určuje řazení členů.
 
 ## Závislosti a hranice
@@ -94,7 +101,7 @@ Detail požadavků, odpovědí a stavových kódů je v [dokumentaci REST API](.
 
 ## Testování
 
-Modul obsahuje unit testy pro fasádu, validátor, zapisovač historie, mapování chyb a entity `Group` a `Membership`. HTTP a databázové integrační testy v `sportmeet-app` ověřují založení skupiny, detail skupiny pro různé role a viditelnosti, úpravu skupiny včetně oprávnění, zastaralé `version` a zápisu historie, přidání člena včetně oprávnění, duplicit, opakovaného členství a souběžných pokusů, přehled mých skupin včetně stránkování, přihlášení, CSRF, rollback transakce a databázová omezení.
+Modul obsahuje unit testy pro fasádu, validátor, zapisovač historie, mapování chyb a entity `Group` a `Membership`. HTTP a databázové integrační testy v `sportmeet-app` ověřují založení skupiny, detail skupiny pro různé role a viditelnosti, úpravu skupiny včetně oprávnění, zastaralé `version` a zápisu historie, přidání člena včetně oprávnění, duplicit, opakovaného členství a souběžných pokusů, odebrání člena (oprávnění, ochrana vlastníka, opakované odebrání, člen jiné skupiny, ztráta přístupu odebraného, znovupřidání, souběh a atomicita se zápisem historie), přehled mých skupin včetně stránkování, přihlášení, CSRF, rollback transakce a databázová omezení.
 
 ```bash
 ./mvnw -pl sportmeet-group -am test
@@ -104,7 +111,7 @@ Příznak `-am` sestaví i závislé Maven moduly. Na Windows použijte `mvnw.cm
 
 ## Rozsah aktuální implementace
 
-Je implementováno založení skupiny, při kterém lze zvolit `PUBLIC` nebo `PRIVATE` (výchozí), detail skupiny, úprava názvu, popisu a viditelnosti vlastníkem, přímé přidání člena a přehled mých skupin. Zrušení skupiny, odebrání člena, změna role ani zobrazení historie přes API zatím nejsou k dispozici.
+Je implementováno založení skupiny, při kterém lze zvolit `PUBLIC` nebo `PRIVATE` (výchozí), detail skupiny, úprava názvu, popisu a viditelnosti vlastníkem, přímé přidání člena, odebrání člena vlastníkem a přehled mých skupin. Odebrání je zatím povolené jen pro `OWNER` → `MEMBER`; odebrání `SECONDARY_OWNER` a práva zástupce vlastníka čekají na rozhodnutí týmu (D-03). Dobrovolný odchod člena, omezená správa zneplatněné skupiny, zrušení skupiny, změna role ani zobrazení historie přes API zatím nejsou k dispozici.
 
 ## Průchod požadavku od REST API do databáze
 
@@ -206,6 +213,37 @@ HTTP POST /api/v1/groups/{id}/members (JSON + CSRF)
 ```
 
 Souběh hlídají dvě vrstvy. Vynucené zvýšení `version` skupiny při commitu funguje na každé databázi (v testech na H2 je jedinou ochranou). Na PostgreSQL navíc částečný unikátní index na aktivní členství zachytí souběžné vložení stejného uživatele ještě před commitem. Oba případy klient dostane jako stejné `409 Group modified concurrently`. Konflikt zjištěný až při commitu převádí `GroupExceptionHandler` z `ConcurrencyFailureException`.
+
+### Odebrání člena (`DELETE /api/v1/groups/{id}/members/{userId}`)
+
+```text
+HTTP DELETE /api/v1/groups/{id}/members/{userId} (CSRF, bez těla)
+  → Spring Security ověří session a CSRF token
+  → GroupController.removeMember() (Principal.getName(); nečíselné id nebo userId → 400)
+  → GroupFacade / GroupFacadeImpl.removeMember()  [@Transactional]
+  → GroupAccess.activeUserId() (neaktivní účet → 403)
+  → GroupRepository.findForMembershipChangeByIdAndValidTrue() (OPTIMISTIC_FORCE_INCREMENT; neexistující
+    nebo zneplatněná skupina → 404)
+  → GroupAccess.visibleRole() (nečlen soukromé skupiny → 404; role mimo klíče REMOVABLE_ROLES → 403)
+  → MembershipRepository.findCurrentMembership(id, userId)
+      → chybí: MembershipRepository.hasEndedMembership() → ukončené 409 Membership already ended, jinak 404 Member not found
+  → cíl OWNER → 409 The group owner cannot be removed.; role cíle mimo REMOVABLE_ROLES → 409 Members with this role cannot be removed.
+  → Membership.end() (ACTIVE → ENDED, ENDED_AT; vzniká MembershipChanged)
+  → MembershipRepository.save() → JPA @DomainEvents
+      → UPDATE T_GROUP_MEMBERSHIP (STATUS, ENDED_AT; @Version na členství)
+      → MembershipChanged → GroupHistoryRecorder.on() → INSERT T_GROUP_HISTORY (MEMBERSHIP_STATUS ACTIVE → ENDED, MEMBERSHIP_ID, MEMBER_USER_ID = odebraný, CHANGED_BY = odebírající)
+  → GroupDetail → GroupDetailResponse (bez odebraného, version + 1)
+  → commit: UPDATE T_GROUP SET VERSION = VERSION + 1 (souběžná změna skupiny nebo členů → 409)
+  → HTTP 200 OK
+```
+
+Skupina se načítá jako první v transakci přes `findForMembershipChangeByIdAndValidTrue()`, takže souběh funguje stejně jako při přidání: ze dvou současných změn členů téže skupiny jedna skončí `409 Group modified concurrently`. Přijde-li druhý pokus o odebrání téhož člena až po commitu prvního, vidí ukončené členství a dostane `409 Membership already ended`. Ukončení a záznam historie se ukládají atomicky; pokud selže zápis historie, členství zůstane `ACTIVE`.
+
+### Dopady ukončení členství
+
+Oprávnění plynoucí z členství se vyhodnocuje z aktuálního členství v databázi při každém požadavku (`GroupAccess`, `MembershipRepository`); nic se necachuje a neexistují žádné realtime kanály. Odebraný uživatel proto okamžitě ztrácí přístup, i když zůstává přihlášený: soukromá skupina mu vrací `404`, u veřejné vidí jen základní údaje a skupina mizí z přehledu „moje skupiny“. Jeho účet, session ani členství v jiných skupinách se nemění. Kód se kvůli tomu neměnil, chování pokrývají testy.
+
+Budoucí moduly (akce, diskuze, notifikace a dobrovolný odchod LEAVE) musí aktuální členství ověřovat přes `GroupAccess`, ne vlastní kopií dat. Dopady odebrání člena na ně (například na organizované akce, účast, diskuzní příspěvky a notifikace) se schvalují v use casech těchto modulů; tato story je neimplementuje.
 
 ### Moje skupiny (`GET /api/v1/users/me/groups`)
 

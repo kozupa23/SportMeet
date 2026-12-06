@@ -77,6 +77,7 @@ Migrace se nacházejí v `src/main/resources/db/migration`; migrace závislé na
 | `V5__create_group.sql` | Sportovní skupiny a členství |
 | `V5_1__create_group_membership_rules.sql` | Pravidla členství přes částečné unikátní indexy (jen PostgreSQL; verze pro H2 je prázdná) |
 | `V6__create_group_history.sql` | Historie změn skupin |
+| `V7__add_membership_to_group_history.sql` | ID členství v historii skupin |
 
 Aplikované Flyway migrace neupravovat. Při změně schématu přidat další verzovanou migraci.
 

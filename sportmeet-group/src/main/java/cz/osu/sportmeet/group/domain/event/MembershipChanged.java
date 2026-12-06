@@ -14,6 +14,7 @@ import java.time.OffsetDateTime;
  * inside the same transaction as the change.
  *
  * @param groupId       identifier of the group the membership belongs to
+ * @param membershipId  identifier of the changed membership
  * @param memberUserId  identifier of the affected member
  * @param attribute     changed membership attribute
  * @param oldValue      previous value, or null if there was none
@@ -28,6 +29,7 @@ import java.time.OffsetDateTime;
 @NullMarked
 public record MembershipChanged(
         Long groupId,
+        Long membershipId,
         Long memberUserId,
         GroupHistoryAttribute attribute,
         @Nullable String oldValue,
@@ -40,6 +42,7 @@ public record MembershipChanged(
      * Validates the event.
      *
      * @param groupId       identifier of the group
+     * @param membershipId  identifier of the changed membership
      * @param memberUserId  identifier of the affected member
      * @param attribute     changed membership attribute
      * @param oldValue      previous value
@@ -51,6 +54,7 @@ public record MembershipChanged(
     public MembershipChanged
     {
         Preconditions.checkNotNull(groupId, "groupId must not be null");
+        Preconditions.checkNotNull(membershipId, "membershipId must not be null");
         Preconditions.checkNotNull(memberUserId, "memberUserId must not be null");
         Preconditions.checkNotNull(attribute, "attribute must not be null");
         Preconditions.checkNotNull(changedByType, "changedByType must not be null");

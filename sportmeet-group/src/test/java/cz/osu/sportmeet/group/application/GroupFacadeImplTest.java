@@ -15,6 +15,9 @@ import cz.osu.sportmeet.group.application.exception.ConcurrentGroupModificationE
 import cz.osu.sportmeet.group.application.exception.GroupAccessDeniedException;
 import cz.osu.sportmeet.group.application.exception.GroupNotFoundException;
 import cz.osu.sportmeet.group.application.exception.InactiveUserException;
+import cz.osu.sportmeet.group.application.exception.MemberNotFoundException;
+import cz.osu.sportmeet.group.application.exception.MemberNotRemovableException;
+import cz.osu.sportmeet.group.application.exception.MembershipAlreadyEndedException;
 import cz.osu.sportmeet.group.application.exception.UnknownUserException;
 import cz.osu.sportmeet.group.application.validation.GroupValidator;
 import cz.osu.sportmeet.group.domain.GroupHistoryAttribute;
@@ -73,6 +76,7 @@ class GroupFacadeImplTest
 {
     private static final long USER_ID = 7L;
     private static final long GROUP_ID = 3L;
+    private static final long TARGET_ID = 9L;
     private static final OffsetDateTime CREATED_AT = OffsetDateTime.parse("2026-11-20T18:00:00Z");
 
     private final GroupRepository groups = mock(GroupRepository.class);
@@ -612,6 +616,147 @@ class GroupFacadeImplTest
         verify(memberships, never()).save(any());
     }
 
+    // ---------------------------------------------------------------- removing a member (US-04-05)
+
+    @Test
+    void ownerRemovesMemberAndMembershipEnds()
+    {
+        Group group = validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+        targetHasCurrentRole(MembershipRole.MEMBER);
+
+        GroupDetail detail = facade.removeMember("runner", GROUP_ID, TARGET_ID);
+
+        ArgumentCaptor<Membership> saved = ArgumentCaptor.forClass(Membership.class);
+        verify(memberships).save(saved.capture());
+        Membership removed = saved.getValue();
+        assertThat(removed.getUserId()).isEqualTo(TARGET_ID);
+        assertThat(removed.getStatus()).isEqualTo(MembershipStatus.ENDED);
+        assertThat(removed.getEndedAt()).isNotNull();
+        assertThat(removed.getDataInfo().getModifiedByObjectId()).contains(USER_ID);
+        assertThat(removed.getDataInfo().getModifiedByObjectType()).contains(DataInfoObjectType.USER);
+        assertThat(detail.myRole()).isEqualTo(MembershipRole.OWNER);
+        // The forced version increment happens at commit, so the response already carries the next version.
+        assertThat(detail.version()).isEqualTo(group.getVersion() + 1);
+    }
+
+    @Test
+    void ownerCannotRemoveSecondaryOwner()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+        targetHasCurrentRole(MembershipRole.SECONDARY_OWNER);
+
+        assertThatThrownBy(() -> facade.removeMember("runner", GROUP_ID, TARGET_ID))
+                .isInstanceOf(MemberNotRemovableException.class)
+                .hasMessage("Members with this role cannot be removed.");
+        verify(memberships, never()).save(any());
+    }
+
+    @Test
+    void ownerCannotRemoveThemselves()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+
+        assertThatThrownBy(() -> facade.removeMember("runner", GROUP_ID, USER_ID))
+                .isInstanceOf(MemberNotRemovableException.class)
+                .hasMessage("The group owner cannot be removed.");
+        verify(memberships, never()).save(any());
+    }
+
+    @Test
+    void secondaryOwnerAndMemberMayNotRemove()
+    {
+        for (MembershipRole role : List.of(MembershipRole.SECONDARY_OWNER, MembershipRole.MEMBER))
+        {
+            validGroup(GroupVisibility.PRIVATE);
+            actingUserHasRole(role);
+            targetHasCurrentRole(MembershipRole.MEMBER);
+
+            assertThatThrownBy(() -> facade.removeMember("runner", GROUP_ID, TARGET_ID))
+                    .isInstanceOf(GroupAccessDeniedException.class);
+        }
+
+        // The actor's own membership is resolved through the same mock, so only the target's lookups count.
+        verify(memberships, never()).findCurrentMembership(GROUP_ID, TARGET_ID);
+        verify(memberships, never()).hasEndedMembership(GROUP_ID, TARGET_ID);
+        verify(memberships, never()).save(any());
+    }
+
+    @Test
+    void removalByNonMemberOfPublicGroupIsDeniedAndOfPrivateGroupDoesNotSeeIt()
+    {
+        validGroup(GroupVisibility.PUBLIC);
+        assertThatThrownBy(() -> facade.removeMember("runner", GROUP_ID, TARGET_ID))
+                .isInstanceOf(GroupAccessDeniedException.class);
+
+        validGroup(GroupVisibility.PRIVATE);
+        assertThatThrownBy(() -> facade.removeMember("runner", GROUP_ID, TARGET_ID))
+                .isInstanceOf(GroupNotFoundException.class);
+
+        verify(memberships, never()).findCurrentMembership(GROUP_ID, TARGET_ID);
+        verify(memberships, never()).save(any());
+    }
+
+    @Test
+    void removalFromMissingOrInvalidGroupIsNotFound()
+    {
+        when(groups.findForMembershipChangeByIdAndValidTrue(GROUP_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> facade.removeMember("runner", GROUP_ID, TARGET_ID))
+                .isInstanceOf(GroupNotFoundException.class);
+        verify(memberships, never()).save(any());
+    }
+
+    @Test
+    void alreadyEndedMembershipIsRejected()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+        when(memberships.hasEndedMembership(GROUP_ID, TARGET_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> facade.removeMember("runner", GROUP_ID, TARGET_ID))
+                .isInstanceOf(MembershipAlreadyEndedException.class)
+                .hasMessage("The membership has already ended.");
+        verify(memberships, never()).save(any());
+    }
+
+    @Test
+    void userWithoutMembershipIsNotFound()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+
+        assertThatThrownBy(() -> facade.removeMember("runner", GROUP_ID, TARGET_ID))
+                .isInstanceOf(MemberNotFoundException.class)
+                .hasMessage("The user is not a member of the group.");
+        verify(memberships, never()).save(any());
+    }
+
+    @Test
+    void removingMemberUsesOptimisticGroupLoad()
+    {
+        validGroup(GroupVisibility.PRIVATE);
+        actingUserHasRole(MembershipRole.OWNER);
+        targetHasCurrentRole(MembershipRole.MEMBER);
+
+        facade.removeMember("runner", GROUP_ID, TARGET_ID);
+
+        verify(groups).findForMembershipChangeByIdAndValidTrue(GROUP_ID);
+        verify(groups, never()).findByIdAndValidTrue(any());
+    }
+
+    @Test
+    void inactiveUserCannotRemoveMember()
+    {
+        when(userLookup.findActiveUserId("blocked")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> facade.removeMember("blocked", GROUP_ID, TARGET_ID))
+                .isInstanceOf(InactiveUserException.class);
+        verifyNoInteractions(groups, memberships);
+    }
+
     // ---------------------------------------------------------------- my groups (US-04-02 AC11)
 
     @Test
@@ -691,6 +836,12 @@ class GroupFacadeImplTest
         when(userLookup.findActiveUserId("runner")).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> facade.listMyGroups("runner", 0, 20)).isInstanceOf(InactiveUserException.class);
+    }
+
+    private void targetHasCurrentRole(MembershipRole role)
+    {
+        when(memberships.findCurrentMembership(GROUP_ID, TARGET_ID))
+                .thenReturn(Optional.of(membership(TARGET_ID, role)));
     }
 
     private void actingUserHasRole(MembershipRole role)

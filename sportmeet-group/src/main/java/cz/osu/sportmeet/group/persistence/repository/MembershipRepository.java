@@ -92,4 +92,26 @@ public interface MembershipRepository extends JpaRepository<Membership, Long>
      * @return matching valid memberships
      */
     List<Membership> findByGroupIdAndStatusAndValidTrue(Long groupId, MembershipStatus status);
+
+    /**
+     * Tells whether the user has an ended valid membership in the group, i.e. was a member before.
+     *
+     * @param groupId group identifier
+     * @param userId  user identifier
+     * @return {@code true} if an ended membership exists
+     */
+    default boolean hasEndedMembership(Long groupId, Long userId)
+    {
+        return existsByGroupIdAndUserIdAndStatusAndValidTrue(groupId, userId, MembershipStatus.ENDED);
+    }
+
+    /**
+     * Derived query behind {@link #hasEndedMembership(Long, Long)}; prefer that method.
+     *
+     * @param groupId group identifier
+     * @param userId  user identifier
+     * @param status  membership status
+     * @return {@code true} if a matching valid membership exists
+     */
+    boolean existsByGroupIdAndUserIdAndStatusAndValidTrue(Long groupId, Long userId, MembershipStatus status);
 }

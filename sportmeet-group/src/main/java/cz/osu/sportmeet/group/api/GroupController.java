@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -115,5 +116,20 @@ public final class GroupController
 
         return ResponseEntity.status(HttpStatus.CREATED).body(GroupApiMapper.toResponse(
                 groupFacade.addMember(principal.getName(), id, GroupApiMapper.toInput(request))));
+    }
+
+    /**
+     * Ends the membership of a regular member; the user loses access to the group.
+     *
+     * @param id        group identifier
+     * @param userId    identifier of the member to remove
+     * @param principal signed-in user
+     * @return HTTP 200 response containing the group detail without the removed member
+     */
+    @DeleteMapping("/{id}/members/{userId}")
+    public ResponseEntity<GroupDetailResponse> removeMember(@PathVariable Long id, @PathVariable Long userId,
+                                                            Principal principal)
+    {
+        return ResponseEntity.ok(GroupApiMapper.toResponse(groupFacade.removeMember(principal.getName(), id, userId)));
     }
 }
