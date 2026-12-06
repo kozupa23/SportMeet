@@ -28,6 +28,7 @@ import cz.osu.sportmeet.user.api.lookup.UserLookupFacade;
 import cz.osu.sportmeet.user.api.lookup.UserSummary;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -35,6 +36,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.SQLException;
 import java.text.Collator;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -215,8 +217,10 @@ public class GroupFacadeImpl implements GroupFacade
         Preconditions.checkNotNull(input, "input must not be null");
 
         Long userId = groupAccess.activeUserId(login);
-        // The row lock serializes membership changes of this group (US-04-04 AC12).
-        Group group = groupRepository.findLockedByIdAndValidTrue(groupId).orElseThrow(GroupNotFoundException::new);
+        // Optimistic load: the group version is forced up (and checked) at commit, so concurrent membership
+        // changes of this group cannot both succeed (US-04-04 AC12).
+        Group group = groupRepository.findForMembershipChangeByIdAndValidTrue(groupId)
+                .orElseThrow(GroupNotFoundException::new);
         // Users who may not see the group get 404 from visibleRole; those who see it but may not add get 403.
         MembershipRole role = groupAccess.visibleRole(group, userId).orElseThrow(GroupAccessDeniedException::new);
         if (!MEMBER_MANAGERS.contains(role))
@@ -237,9 +241,48 @@ public class GroupFacadeImpl implements GroupFacade
             throw new AlreadyMemberException();
         }
 
-        membershipRepository.save(Membership.member(groupId, targetId, userId, OffsetDateTime.now(ZoneOffset.UTC)));
+        try
+        {
+            membershipRepository.save(
+                    Membership.member(groupId, targetId, userId, OffsetDateTime.now(ZoneOffset.UTC)));
+        } catch (DataIntegrityViolationException exception)
+        {
+            // On PostgreSQL the partial unique index on active memberships may catch a concurrent insert
+            // before the version check at commit does; both are the same kind of conflict.
+            // Any other integrity failure (history write, foreign key) is a real error and stays one.
+            if (isUniqueViolation(exception))
+            {
+                throw new ConcurrentGroupModificationException(exception);
+            }
+            throw exception;
+        }
 
-        return detail(group, role, currentMembers(groupId));
+        // The forced increment raises the version at commit by exactly one: either the commit succeeds and
+        // this is the version a following read returns, or the request ends with 409.
+        Long versionAfterCommit = Preconditions.checkNotNull(group.getVersion(),
+                "A persisted group must have a version") + 1;
+
+        return detail(group, role, currentMembers(groupId), versionAfterCommit);
+    }
+
+    /**
+     * Tells whether the failure was caused by a unique constraint violation (SQL state 23505, used by both
+     * PostgreSQL and H2). In practice only the partial unique index on active memberships can be violated by the
+     * membership insert; any other integrity failure must not be reported as a concurrent change.
+     */
+    private static boolean isUniqueViolation(Throwable exception)
+    {
+        @Nullable Throwable current = exception;
+        while (current != null)
+        {
+            if (current instanceof SQLException sql && "23505".equals(sql.getSQLState()))
+            {
+                return true;
+            }
+            current = current.getCause();
+        }
+
+        return false;
     }
 
     /**
@@ -332,6 +375,12 @@ public class GroupFacadeImpl implements GroupFacade
     {
         Long version = Preconditions.checkNotNull(group.getVersion(), "A persisted group must have a version");
 
+        return detail(group, myRole, members, version);
+    }
+
+    private static GroupDetail detail(Group group, @Nullable MembershipRole myRole,
+                                      @Nullable List<GroupMember> members, Long version)
+    {
         return new GroupDetail(group.getId(), group.getName(), group.getDescription(), group.getVisibility(),
                 version, myRole, members);
     }

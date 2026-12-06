@@ -55,7 +55,7 @@ class GroupMemberAddHttpTest
 
     /**
      * AC1, AC2, AC5, AC6, AC9, AC10: the owner adds a registered user by a messy login; the added user then sees
-     * the group, the group version is unchanged and the history records who added whom.
+     * the group, the group version is raised by one, usable for a later PATCH, and the history records who added whom.
      */
     @Test
     void ownerAddsRegisteredUserWhoThenSeesTheGroup() throws Exception
@@ -78,7 +78,7 @@ class GroupMemberAddHttpTest
             assertThat(response.headers().firstValue("Location")).isEmpty();
             JsonNode detail = http.json(response);
             assertThat(detail.get("myRole").asString()).isEqualTo("OWNER");
-            assertThat(detail.get("version").asLong()).isEqualTo(version);
+            assertThat(detail.get("version").asLong()).isEqualTo(version + 1);
             assertThat(detail.get("members")).anySatisfy(member ->
             {
                 assertThat(member.get("userId").asLong()).isEqualTo(targetId);
@@ -89,6 +89,9 @@ class GroupMemberAddHttpTest
             HttpResponse<String> seen = http.get(target, GROUPS + "/" + groupId);
             assertThat(seen.statusCode()).isEqualTo(200);
             assertThat(http.json(seen).get("myRole").asString()).isEqualTo("MEMBER");
+            assertThat(version(owner, groupId)).isEqualTo(version + 1);
+            assertThat(http.patch(owner, GROUPS + "/" + groupId,
+                    "{\"name\":\"Florbal Poruba\",\"version\":" + (version + 1) + "}").statusCode()).isEqualTo(200);
 
             List<Map<String, Object>> history = jdbcTemplate.queryForList(
                     "SELECT ATTRIBUTE_NAME, OLD_VALUE, NEW_VALUE, CHANGED_BY FROM T_GROUP_HISTORY "
