@@ -17,6 +17,7 @@ src/
 │   ├── application/         # Sdílené aplikační výsledky a výjimky
 │   └── persistence/         # Základní persistence typy a metadata
 └── test/java/.../common/
+    ├── application/         # Testy sdílených aplikačních typů
     └── persistence/         # Testy sdílených persistence typů
 ```
 
@@ -26,6 +27,7 @@ src/
 |---|---|---|
 | API | `PageResponse` | Společná reprezentace stránkované odpovědi |
 | Application | `PageResult`, `InvalidInputException` | Aplikační stránkování a obecná chyba vstupu |
+| Application | `TextInput` | Společné kontroly textu od uživatele: řídicí znaky a text bez viditelného znaku |
 | Persistence | `DatabaseEntity`, `MainDatabaseEntity` | Základní kontrakty pro databázové entity |
 | Persistence | `DataInfo`, `DataInfoObjectType`, `DataInfoSchema`, `DatabaseConstants` | Sdílená metadata a konstanty persistence |
 
@@ -39,7 +41,7 @@ src/
 
 ## Testování
 
-V modulu je aktuálně test `DataInfoTest`. Testy spouštějte z kořenové složky projektu pomocí Maven Wrapperu:
+V modulu jsou aktuálně testy `DataInfoTest` a `TextInputTest`. Testy spouštějte z kořenové složky projektu pomocí Maven Wrapperu:
 
 ```bash
 ./mvnw -pl sportmeet-common test

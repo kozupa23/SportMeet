@@ -54,6 +54,7 @@ Přihlášení, odhlášení a pomocné autentizační endpointy zajišťuje `sp
 - `UserFacade` / `UserFacadeImpl` – registrace uživatele.
 - `CurrentUserFacade` / `CurrentUserFacadeImpl` – detail profilu, jeho úprava a historie.
 - `UserAuthenticationFacade` / `UserAuthenticationFacadeImpl` – veřejný kontrakt pro získání přihlašovacích údajů bez přímého přístupu bezpečnostní konfigurace k repository.
+- `UserLookupFacade` / `UserLookupFacadeImpl` – veřejný kontrakt pro ostatní moduly (např. `sportmeet-group`): ID aktivního uživatele podle loginu (`findActiveUserId`) a `UserSummary` (ID a zobrazované jméno) pro více uživatelů jedním dotazem (`findUserSummaries`).
 - `UserValidator` – aplikační validace uživatelských údajů.
 - `User`, `UserHistory` – aktuální stav účtu a historické záznamy.
 - `UserAttributeChanged`, `UserHistoryRecorder` – zaznamenávání vybraných změn účtu.
