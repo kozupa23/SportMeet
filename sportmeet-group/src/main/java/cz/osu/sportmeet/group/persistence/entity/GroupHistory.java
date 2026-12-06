@@ -23,7 +23,7 @@ import java.time.OffsetDateTime;
 
 /**
  * Immutable entry of the group change history; once stored it is never updated (UC-04 SR-04-06).
- * Group attribute changes have no affected member; membership changes (later stories) identify the member.
+ * Group attribute changes have no affected member; membership changes (such as joining) identify the member.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -85,15 +85,55 @@ public class GroupHistory
                                                 @Nullable Long changedBy, DataInfoObjectType changedByType,
                                                 OffsetDateTime changedAt)
     {
-        Preconditions.checkNotNull(groupId, "groupId must not be null");
         Preconditions.checkNotNull(attribute, "attribute must not be null");
         Preconditions.checkArgument(!attribute.concernsMember(), "A membership change must identify the member");
+
+        return create(groupId, null, attribute, oldValue, newValue, changedBy, changedByType, changedAt);
+    }
+
+    /**
+     * Creates the history entry of one changed membership attribute.
+     * A USER actor requires an identifier, a SYSTEM actor must not have one.
+     *
+     * @param groupId       group the membership belongs to
+     * @param memberUserId  affected member
+     * @param attribute     changed membership attribute
+     * @param oldValue      previous value, or null
+     * @param newValue      new value, or null
+     * @param changedBy     acting user; null for SYSTEM
+     * @param changedByType category of the actor
+     * @param changedAt     time of the change
+     * @return new history entry
+     */
+    public static GroupHistory ofMembershipAttribute(Long groupId, Long memberUserId, GroupHistoryAttribute attribute,
+                                                     @Nullable String oldValue, @Nullable String newValue,
+                                                     @Nullable Long changedBy, DataInfoObjectType changedByType,
+                                                     OffsetDateTime changedAt)
+    {
+        Preconditions.checkNotNull(memberUserId, "memberUserId must not be null");
+        Preconditions.checkNotNull(attribute, "attribute must not be null");
+        Preconditions.checkArgument(attribute.concernsMember(), "A group attribute change has no affected member");
+
+        return create(groupId, memberUserId, attribute, oldValue, newValue, changedBy, changedByType, changedAt);
+    }
+
+    /**
+     * Shared part of both factories: checks the remaining arguments and fills the entry.
+     * The factories have already decided whether the attribute must identify a member.
+     */
+    private static GroupHistory create(Long groupId, @Nullable Long memberUserId, GroupHistoryAttribute attribute,
+                                       @Nullable String oldValue, @Nullable String newValue,
+                                       @Nullable Long changedBy, DataInfoObjectType changedByType,
+                                       OffsetDateTime changedAt)
+    {
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
         Preconditions.checkNotNull(changedByType, "changedByType must not be null");
         Preconditions.checkNotNull(changedAt, "changedAt must not be null");
         changedByType.validateActorId(changedBy);
 
         GroupHistory entry = new GroupHistory();
         entry.groupId = groupId;
+        entry.memberUserId = memberUserId;
         entry.attributeName = attribute;
         entry.oldValue = oldValue;
         entry.newValue = newValue;

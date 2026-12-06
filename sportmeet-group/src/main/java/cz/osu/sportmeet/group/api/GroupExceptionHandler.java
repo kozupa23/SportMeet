@@ -1,11 +1,14 @@
 package cz.osu.sportmeet.group.api;
 
 import cz.osu.sportmeet.common.application.InvalidInputException;
+import cz.osu.sportmeet.group.application.exception.AlreadyMemberException;
 import cz.osu.sportmeet.group.application.exception.ConcurrentGroupModificationException;
 import cz.osu.sportmeet.group.application.exception.GroupAccessDeniedException;
 import cz.osu.sportmeet.group.application.exception.GroupNotFoundException;
 import cz.osu.sportmeet.group.application.exception.InactiveUserException;
+import cz.osu.sportmeet.group.application.exception.UnknownUserException;
 import org.jspecify.annotations.NullMarked;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -23,7 +26,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * @since 0.1.0
  */
 @NullMarked
-@RestControllerAdvice(assignableTypes = GroupController.class)
+@RestControllerAdvice(assignableTypes = {GroupController.class, CurrentUserGroupsController.class})
 public final class GroupExceptionHandler
 {
     /**
@@ -63,6 +66,19 @@ public final class GroupExceptionHandler
     }
 
     /**
+     * Reports a conflict detected only when the transaction commits, for example the version check forced by
+     * adding a member. It is answered exactly like a conflict detected earlier in the facade.
+     *
+     * @param exception concurrency failure raised at commit
+     * @return HTTP 409 Problem Details response
+     */
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    public ResponseEntity<ProblemDetail> concurrencyFailure(ConcurrencyFailureException exception)
+    {
+        return concurrentModification(new ConcurrentGroupModificationException(exception));
+    }
+
+    /**
      * Reports a missing, invalidated or hidden group; the cases are indistinguishable on purpose.
      *
      * @param exception group lookup failure
@@ -72,6 +88,30 @@ public final class GroupExceptionHandler
     public ResponseEntity<ProblemDetail> groupNotFound(GroupNotFoundException exception)
     {
         return problem(HttpStatus.NOT_FOUND, "Group not found", exception.getMessage());
+    }
+
+    /**
+     * Reports that the user to add does not exist or is not active; the login is never echoed.
+     *
+     * @param exception user lookup failure
+     * @return HTTP 404 Problem Details response
+     */
+    @ExceptionHandler(UnknownUserException.class)
+    public ResponseEntity<ProblemDetail> unknownUser(UnknownUserException exception)
+    {
+        return problem(HttpStatus.NOT_FOUND, "User not found", exception.getMessage());
+    }
+
+    /**
+     * Reports an attempt to add a user who is already an active member.
+     *
+     * @param exception duplicate membership failure
+     * @return HTTP 409 Problem Details response
+     */
+    @ExceptionHandler(AlreadyMemberException.class)
+    public ResponseEntity<ProblemDetail> alreadyMember(AlreadyMemberException exception)
+    {
+        return problem(HttpStatus.CONFLICT, "Already a member", exception.getMessage());
     }
 
     /**
@@ -99,14 +139,21 @@ public final class GroupExceptionHandler
     }
 
     /**
-     * Rejects a group identifier in the URL that is not a number, for example {@code /api/v1/groups/abc}.
+     * Rejects a URL value that is not a number: non-numeric paging parameters, for example
+     * {@code /api/v1/users/me/groups?page=abc}, or a group identifier such as {@code /api/v1/groups/abc}.
      *
+     * @param exception type mismatch of a request parameter or path variable
      * @return HTTP 400 Problem Details response
      */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    public ResponseEntity<ProblemDetail> invalidIdentifier()
+    public ResponseEntity<ProblemDetail> invalidNumber(MethodArgumentTypeMismatchException exception)
     {
-        return problem(HttpStatus.BAD_REQUEST, "Invalid group request", "Group identifier must be a number.");
+        String name = exception.getName();
+        String detail = "page".equals(name) || "size".equals(name)
+                ? "Paging parameters must be numbers."
+                : "Group identifier must be a number.";
+
+        return problem(HttpStatus.BAD_REQUEST, "Invalid group request", detail);
     }
 
     private static ResponseEntity<ProblemDetail> problem(HttpStatus status, String title, String detail)

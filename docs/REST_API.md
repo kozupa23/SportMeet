@@ -17,17 +17,19 @@
 | POST | `/api/v1/groups` | group | ano | **ano** | 201 JSON + Location |
 | GET | `/api/v1/groups/{id}` | group | ano | ne | 200 JSON |
 | PATCH | `/api/v1/groups/{id}` | group | ano | **ano** | 200 JSON |
+| POST | `/api/v1/groups/{id}/members` | group | ano | **ano** | 201 JSON |
+| GET | `/api/v1/users/me/groups` | group | ano | ne | 200 JSON |
 
 *Odhlášení je bezpečnostní operace nad aktuální session; jeho přesná odezva bez platného přihlášení závisí na zpracování Spring Security a není samostatně deklarována controllerem. Pro FE doporučujeme volat ho z přihlášeného stavu.*
 
 ## Společné konvence
 
 - **Autentizace:** session cookie `SESSION` (Spring Session JDBC). Prohlížeč musí zachovat cookie mezi požadavky. Na frontendu typicky `fetch(url, { credentials: 'include' })`; při jiné origin konfiguraci je nutné správně nastavit CORS a cookie policy. Backend sám teď CORS explicitně nenastavuje.
-- **CSRF:** načíst `GET /api/v1/auth/csrf`, převzít `headerName` a `token` a připojit je jako HTTP header při přihlášení, odhlášení, aktualizaci profilu, založení a úpravě skupiny. Registrace `POST /api/v1/users` je aktuálně z CSRF vyňata. Token se může změnit po přihlášení/odhlášení; pak ho znovu načíst.
+- **CSRF:** načíst `GET /api/v1/auth/csrf`, převzít `headerName` a `token` a připojit je jako HTTP header při přihlášení, odhlášení, aktualizaci profilu, založení a úpravě skupiny a přidání člena. Registrace `POST /api/v1/users` je aktuálně z CSRF vyňata. Token se může změnit po přihlášení/odhlášení; pak ho znovu načíst.
 - **Content-Type:** běžné JSON requesty `application/json`. **Přihlášení je výjimka**: `application/x-www-form-urlencoded`, parametry `login` a `password`.
 - **Časy:** JSON datumy jsou serializované `OffsetDateTime`, tedy ISO-8601 s offsetem, např. `2026-11-23T19:30:00Z`. `updatedAt` může být `null`.
 - **Chybové odpovědi:** validační/konfliktní chyby z `sportmeet-user` a validační, autorizační, „nenalezeno“ a konfliktní chyby z `sportmeet-group` mají formát Spring `ProblemDetail` (typicky `type`, `title`, `status`, `detail`, případně `instance`). Bezpečnostní `401/403` a neúspěšné přihlášení mohou mít **prázdné tělo**. FE nesmí automaticky předpokládat JSON u všech chyb.
-- **Nedokumentované endpointy:** například reset hesla, rate limiting, ověření e-mailu a obecné `GET /api/v1/users/{id}` v tomto ZIPu **nejsou implementované**. Stejně tak nejsou implementované výpis a zrušení skupiny, správa členů ani zobrazení historie skupiny (`GET /api/v1/groups`, `DELETE /api/v1/groups/{id}` apod.). `Location` hlavička registrace sice na `/api/v1/users/{id}` odkazuje, ale neimplikuje existenci GET endpointu.
+- **Nedokumentované endpointy:** například reset hesla, rate limiting, ověření e-mailu a obecné `GET /api/v1/users/{id}` v tomto ZIPu **nejsou implementované**. Stejně tak nejsou implementované výpis a zrušení skupiny, odebrání člena, změna role ani zobrazení historie skupiny (`GET /api/v1/groups`, `DELETE /api/v1/groups/{id}` apod.). `Location` hlavička registrace sice na `/api/v1/users/{id}` odkazuje, ale neimplikuje existenci GET endpointu.
 
 ## 1. Získání CSRF tokenu
 
@@ -197,7 +199,7 @@ Lze poslat i obě pole zároveň. Vynechaná pole zůstávají beze změny. Těl
 
 **POST** `/api/v1/groups` · vyžaduje přihlášení a CSRF · JSON.
 
-Přihlášený uživatel se stává jediným aktivním vlastníkem (`OWNER`) nové skupiny. Skupina i členství vlastníka se ukládají v jedné transakci. Vlastník se nikdy neposílá v těle: získá se z autentizovaného principala.
+Přihlášený uživatel se stává jediným aktivním vlastníkem (`OWNER`) nové skupiny. Skupina, členství vlastníka i jeho záznam v historii skupiny se ukládají v jedné transakci. Vlastník se nikdy neposílá v těle: získá se z autentizovaného principala.
 
 | Pole | Typ | Povinné | API validace / aplikační pravidlo |
 |---|---|---|---|
@@ -368,6 +370,97 @@ Vynechané pole nebo `null` znamená „beze změny“. Aspoň jedno z polí `na
 
 Při `409` má klient znovu načíst detail, ukázat uživateli aktuální hodnoty a změnu zopakovat s novou `version`. Pořadí kontrol: přihlášení a CSRF, Bean Validation (`version`, formát JSON), aktivní účet, existence a viditelnost skupiny, role `OWNER`, obchodní validace údajů a nakonec `version`. Nečlen soukromé skupiny tak dostane `404` dřív, než se dozví cokoli dalšího, a uživatel bez oprávnění dostane `403` bez ohledu na platnost údajů.
 
+## 12. Přidání člena do skupiny
+
+**POST** `/api/v1/groups/{id}/members` · vyžaduje přihlášení a CSRF · JSON.
+
+Přímo přidá registrovaného aktivního uživatele do skupiny s rolí `MEMBER`. Smí `OWNER` a `SECONDARY_OWNER`. Vznik členství se zapíše do historie skupiny ve stejné transakci.
+
+| Path parametr | Typ | Popis |
+|---|---|---|
+| `id` | integer (int64) | ID skupiny; nečíselná hodnota vrací `400` |
+
+| Pole | Typ | Povinné | Pravidla |
+|---|---|---|---|
+| `login` | string | ano | neprázdný login přidávaného uživatele; mezery okolo a velikost písmen nevadí (normalizuje se stejně jako při registraci) |
+
+```json
+{ "login": "jana" }
+```
+
+Roli ani nic jiného poslat nelze: neznámá pole (např. `role`) se odmítají `400`.
+
+**201 Created** (bez hlavičky `Location`): stejné atributy jako detail skupiny pro člena (sekce 10), už s novým členem a s `version` zvýšenou o jedna. Tuto `version` lze rovnou použít pro úpravu skupiny (sekce 11).
+
+```json
+{
+  "id": 1,
+  "name": "Florbal Ostrava",
+  "description": null,
+  "visibility": "PRIVATE",
+  "version": 2,
+  "myRole": "OWNER",
+  "members": [
+    { "userId": 42, "displayName": "Sportovec", "role": "OWNER" },
+    { "userId": 57, "displayName": "Jana", "role": "MEMBER" }
+  ]
+}
+```
+
+Bývalého člena (členství `ENDED`) lze přidat znovu: vznikne nové členství a staré zůstane jako historie. Přidání nevyžaduje `version` od klienta. Souběžné změny skupiny nebo jejích členů ale server pozná a druhý požadavek odmítne `409`.
+
+| Stav | Příčina | Tělo |
+|---|---|---|
+| **400** | chybějící nebo prázdný `login`, neplatný JSON, neznámé pole | `ProblemDetail`, `title` = `Invalid group data`, `detail` = `Group data failed validation.` |
+| **400** | `id` není číslo | `ProblemDetail`, `title` = `Invalid group request`, `detail` = `Group identifier must be a number.` |
+| **401** | uživatel není přihlášen | bez těla |
+| **403** | chybějící nebo neplatný CSRF token | bez `ProblemDetail`; tělo generuje Spring Security / Spring Boot |
+| **403** | účet přihlášeného uživatele už není `ACTIVE` | `ProblemDetail`, `title` = `User account not active` |
+| **403** | uživatel skupinu vidí, ale není `OWNER` ani `SECONDARY_OWNER` (člen, nečlen veřejné skupiny) | `ProblemDetail`, `title` = `Operation not allowed`, `detail` = `You are not allowed to perform this operation on the group.` |
+| **404** | skupina neexistuje, je zneplatněná, nebo je soukromá a uživatel není jejím aktuálním členem | `ProblemDetail`, `title` = `Group not found`, `detail` = `Group not found.` |
+| **404** | uživatel s tímto loginem neexistuje nebo není aktivní | `ProblemDetail`, `title` = `User not found`, `detail` = `No active user with this login exists.` |
+| **409** | uživatel už je aktuálním členem skupiny (i vlastník, který přidává sám sebe) | `ProblemDetail`, `title` = `Already a member`, `detail` = `The user is already an active member of the group.` |
+| **409** | souběžná změna skupiny nebo jejích členů (např. dva současné pokusy přidat stejného uživatele) | `ProblemDetail`, `title` = `Group modified concurrently`, `detail` = `The group was changed in the meantime. Reload it and try again.` |
+
+Pořadí kontrol: přihlášení a CSRF, Bean Validation (`login`, formát JSON), aktivní účet, existence a viditelnost skupiny, role a teprve potom přidávaný login. Uživatel bez oprávnění proto dostane `403` (nebo `404` u soukromé skupiny) i pro neexistující login a nezjistí, které loginy existují. Odpověď nikdy neobsahuje zaslaný login.
+
+## 13. Moje skupiny
+
+**GET** `/api/v1/users/me/groups?page=0&size=20` · vyžaduje přihlášení · bez request body.
+
+Vrací platné skupiny, ve kterých má přihlášený uživatel aktuální členství (stav `ACTIVE`, technicky platné), a jeho roli v každé z nich. Ukončená členství a zneplatněné skupiny se nevracejí. Endpoint leží pod `/api/v1/users/me`, ale poskytuje ho modul `sportmeet-group`.
+
+| Query parametr | Typ | Výchozí | Omezení |
+|---|---|---|---|
+| `page` | integer | `0` | ≥ 0; stránkování od nuly |
+| `size` | integer | `20` | 1–100 |
+
+**200 OK:**
+
+```json
+{
+  "content": [
+    { "id": 3, "name": "Atletika", "visibility": "PUBLIC", "myRole": "OWNER" },
+    { "id": 1, "name": "Florbal Ostrava", "visibility": "PRIVATE", "myRole": "MEMBER" }
+  ],
+  "page": 0,
+  "size": 20,
+  "totalElements": 2,
+  "totalPages": 1
+}
+```
+
+Položky jsou seřazené podle `name`, při shodě podle `id`, takže stránky jsou stabilní. Řazení provádí databáze podle své collation a nemusí přesně odpovídat české abecedě (např. „Ch“). Podrobnosti o skupině vrací detail (sekce 10). Uživatel bez skupin a stránka za koncem vracejí `content: []` se správným `totalElements`.
+
+| Stav | Příčina | Tělo |
+|---|---|---|
+| **400** | `page` záporné, `size` mimo 1–100, nebo příliš velké `page` (offset `page * size` přesahuje rozsah int) | `ProblemDetail`, `title` = `Invalid group data`, `detail` s porušeným pravidlem (např. `Page size must be between 1 and 100.`) |
+| **400** | `page` nebo `size` není číslo | `ProblemDetail`, `title` = `Invalid group request`, `detail` = `Paging parameters must be numbers.` |
+| **401** | uživatel není přihlášen | bez těla |
+| **403** | účet přihlášeného uživatele už není `ACTIVE` | `ProblemDetail`, `title` = `User account not active` |
+
+Stránkování se kontroluje před stavem účtu, stejně jako u historie účtu (sekce 8).
+
 ## Typický scénář pro frontend a API testy
 
 1. `POST /api/v1/users` → `201` a nový účet `ACTIVE`.
@@ -380,7 +473,9 @@ Při `409` má klient znovu načíst detail, ukázat uživateli aktuální hodno
 8. `POST /api/v1/groups` jako JSON s CSRF → `201`, vlastní skupina s `id` a `Location`.
 9. `GET` na URL z `Location` → `200`, detail skupiny s `myRole` = `OWNER`, zakladatelem v `members` a `version`.
 10. `PATCH` na stejnou URL jako JSON s CSRF a s `version` z detailu → `200`, upravená skupina s novou `version`.
-11. `POST /api/v1/auth/logout` s CSRF → `204`; opakovaný `GET /api/v1/auth/session` → `401`.
+11. `POST` na `{URL skupiny}/members` s loginem jiného registrovaného uživatele a s CSRF → `201`, detail skupiny s novým členem.
+12. `GET /api/v1/users/me/groups` → `200`, skupina je v přehledu s `myRole` = `OWNER`.
+13. `POST /api/v1/auth/logout` s CSRF → `204`; opakovaný `GET /api/v1/auth/session` → `401`.
 
 ## Údržba dokumentace
 

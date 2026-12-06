@@ -47,7 +47,7 @@ JPA entita `User` v aktuální implementaci obsahuje také chování pro úpravu
 | `PATCH` | `/api/v1/users/me` | Úprava vlastního profilu |
 | `GET` | `/api/v1/users/me/history` | Stránkovaná historie změn účtu |
 
-Přihlášení, odhlášení a pomocné autentizační endpointy zajišťuje `sportmeet-app`, nikoliv tento modul.
+Přihlášení, odhlášení a pomocné autentizační endpointy zajišťuje `sportmeet-app`, nikoliv tento modul. Přehled skupin přihlášeného uživatele `GET /api/v1/users/me/groups` leží pod stejnou cestou, ale poskytuje ho `sportmeet-group`.
 
 ## Hlavní komponenty
 

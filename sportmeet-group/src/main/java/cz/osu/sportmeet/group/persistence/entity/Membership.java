@@ -4,8 +4,10 @@ import com.google.common.base.Preconditions;
 import cz.osu.sportmeet.common.persistence.DataInfo;
 import cz.osu.sportmeet.common.persistence.DataInfoObjectType;
 import cz.osu.sportmeet.common.persistence.MainDatabaseEntity;
+import cz.osu.sportmeet.group.domain.GroupHistoryAttribute;
 import cz.osu.sportmeet.group.domain.MembershipRole;
 import cz.osu.sportmeet.group.domain.MembershipStatus;
+import cz.osu.sportmeet.group.domain.event.MembershipChanged;
 import cz.osu.sportmeet.group.persistence.schema.MembershipSchema;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
@@ -16,18 +18,27 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import jakarta.persistence.Version;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.springframework.data.domain.AfterDomainEventPublication;
+import org.springframework.data.domain.DomainEvents;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Membership of a user in a sports group. The join time is the creation time in {@link DataInfo}.
  * Ended memberships are kept as history; the user is referenced only by ID because users belong to the user module.
+ * <p>
+ * Membership changes are recorded in the group history only when the membership is passed to a repository
+ * {@code save*} method, because Spring Data publishes the pending domain events only then; future operations
+ * (ending a membership, changing a role) must save through the repository and not rely on dirty checking.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -72,6 +83,10 @@ public class Membership implements MainDatabaseEntity
     @Column(name = MembershipSchema.VERSION, nullable = false)
     private @Nullable Long version;
 
+    @Transient
+    @Getter(AccessLevel.NONE)
+    private final List<MembershipChanged> domainEvents = new ArrayList<>();
+
     /**
      * Creates the active {@code OWNER} membership of the user who founded the group.
      * The founder is also recorded as the creator of the membership.
@@ -83,6 +98,49 @@ public class Membership implements MainDatabaseEntity
      */
     public static Membership owner(Long groupId, Long userId, OffsetDateTime createdAt)
     {
+        return create(groupId, userId, MembershipRole.OWNER, userId, createdAt);
+    }
+
+    /**
+     * Creates the active {@code MEMBER} membership of a user added to the group by another user.
+     *
+     * @param groupId   identifier of the group
+     * @param userId    identifier of the added user
+     * @param addedBy   identifier of the user who added the member
+     * @param createdAt time the member was added
+     * @return new active member membership
+     */
+    public static Membership member(Long groupId, Long userId, Long addedBy, OffsetDateTime createdAt)
+    {
+        Preconditions.checkNotNull(addedBy, "addedBy must not be null");
+
+        return create(groupId, userId, MembershipRole.MEMBER, addedBy, createdAt);
+    }
+
+    /**
+     * Returns events registered since the last publication.
+     * Invoked by Spring Data after {@code save*}; also useful for verifying domain behaviour.
+     *
+     * @return immutable snapshot of pending events
+     */
+    @DomainEvents
+    public List<MembershipChanged> getDomainEvents()
+    {
+        return List.copyOf(domainEvents);
+    }
+
+    /**
+     * Discards events after Spring Data has published them.
+     */
+    @AfterDomainEventPublication
+    void clearDomainEvents()
+    {
+        domainEvents.clear();
+    }
+
+    private static Membership create(Long groupId, Long userId, MembershipRole role, Long createdBy,
+                                     OffsetDateTime createdAt)
+    {
         Preconditions.checkNotNull(groupId, "groupId must not be null");
         Preconditions.checkNotNull(userId, "userId must not be null");
         Preconditions.checkNotNull(createdAt, "createdAt must not be null");
@@ -90,12 +148,22 @@ public class Membership implements MainDatabaseEntity
         Membership membership = new Membership();
         membership.groupId = groupId;
         membership.userId = userId;
-        membership.role = MembershipRole.OWNER;
+        membership.role = role;
         membership.status = MembershipStatus.ACTIVE;
         membership.valid = true;
-        membership.dataInfo = DataInfo.forCreation(createdAt, userId, DataInfoObjectType.USER);
+        membership.dataInfo = DataInfo.forCreation(createdAt, createdBy, DataInfoObjectType.USER);
+        membership.registerChange(GroupHistoryAttribute.MEMBERSHIP_STATUS, MembershipStatus.ACTIVE.name(), createdBy,
+                createdAt);
+        membership.registerChange(GroupHistoryAttribute.MEMBERSHIP_ROLE, role.name(), createdBy, createdAt);
 
         return membership;
+    }
+
+    private void registerChange(GroupHistoryAttribute attribute, String newValue, Long changedBy,
+                                OffsetDateTime changedAt)
+    {
+        domainEvents.add(new MembershipChanged(groupId, userId, attribute, null, newValue, changedBy,
+                DataInfoObjectType.USER, changedAt));
     }
 
     /**

@@ -1,6 +1,7 @@
 package cz.osu.sportmeet.group.api;
 
 import com.google.common.base.Preconditions;
+import cz.osu.sportmeet.group.api.dto.AddMemberRequest;
 import cz.osu.sportmeet.group.api.dto.CreateGroupRequest;
 import cz.osu.sportmeet.group.api.dto.GroupDetailResponse;
 import cz.osu.sportmeet.group.api.dto.GroupResponse;
@@ -9,6 +10,7 @@ import cz.osu.sportmeet.group.application.GroupFacade;
 import cz.osu.sportmeet.group.application.dto.CreatedGroup;
 import jakarta.validation.Valid;
 import org.jspecify.annotations.NullMarked;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -94,5 +96,24 @@ public final class GroupController
 
         return ResponseEntity.ok(GroupApiMapper.toResponse(
                 groupFacade.updateGroup(principal.getName(), id, GroupApiMapper.toInput(request))));
+    }
+
+    /**
+     * Adds a registered user to the group as a regular member.
+     *
+     * @param id        group identifier
+     * @param request   login of the user to add
+     * @param principal signed-in user
+     * @return HTTP 201 response containing the group detail including the new member
+     */
+    @PostMapping("/{id}/members")
+    public ResponseEntity<GroupDetailResponse> addMember(@PathVariable Long id,
+                                                         @Valid @RequestBody AddMemberRequest request,
+                                                         Principal principal)
+    {
+        Preconditions.checkNotNull(request, "request must not be null");
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(GroupApiMapper.toResponse(
+                groupFacade.addMember(principal.getName(), id, GroupApiMapper.toInput(request))));
     }
 }

@@ -53,6 +53,27 @@ public interface MembershipRepository extends JpaRepository<Membership, Long>
     }
 
     /**
+     * Lists the current memberships of a user, i.e. the groups the user is an active member of.
+     *
+     * @param userId user identifier
+     * @return current memberships, in no particular order
+     * @since 0.1.0
+     */
+    default List<Membership> findCurrentMembershipsOfUser(Long userId)
+    {
+        return findByUserIdAndStatusAndValidTrue(userId, MembershipStatus.ACTIVE);
+    }
+
+    /**
+     * Derived query behind {@link #findCurrentMembershipsOfUser(Long)}; prefer that method.
+     *
+     * @param userId user identifier
+     * @param status membership status
+     * @return matching valid memberships
+     */
+    List<Membership> findByUserIdAndStatusAndValidTrue(Long userId, MembershipStatus status);
+
+    /**
      * Derived query behind {@link #findCurrentMembership(Long, Long)}; prefer that method.
      *
      * @param groupId group identifier
