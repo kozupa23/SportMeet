@@ -7,6 +7,12 @@ import cz.osu.sportmeet.group.application.dto.CreatedGroup;
 import cz.osu.sportmeet.group.application.dto.GroupDetail;
 import cz.osu.sportmeet.group.application.dto.MyGroup;
 import cz.osu.sportmeet.group.application.dto.UpdateGroupInput;
+import cz.osu.sportmeet.group.application.exception.GroupAccessDeniedException;
+import cz.osu.sportmeet.group.application.exception.GroupNotFoundException;
+import cz.osu.sportmeet.group.application.exception.InactiveUserException;
+import cz.osu.sportmeet.group.application.exception.MemberNotFoundException;
+import cz.osu.sportmeet.group.application.exception.MemberNotRemovableException;
+import cz.osu.sportmeet.group.application.exception.MembershipAlreadyEndedException;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -100,6 +106,27 @@ public interface GroupFacade
      *                                                                                 membership
      */
     GroupDetail addMember(String login, Long groupId, AddMemberInput input);
+
+    /**
+     * Removes an active member from a valid group by ending their membership. Only the {@code OWNER} may remove
+     * members, and only those with the {@code MEMBER} role; the group owner is never removable. The change is
+     * recorded in the group history. A successful call increases the group version by one. A conflict detected
+     * only when the transaction commits leaves the transactional proxy as Spring {@code ConcurrencyFailureException},
+     * which is mapped to HTTP 409 like {@code ConcurrentGroupModificationException}.
+     *
+     * @param login        login of the signed-in user, taken from the session
+     * @param groupId      group identifier
+     * @param memberUserId identifier of the user whose membership is to end
+     * @return group information with the current members after the change
+     * @throws InactiveUserException           if the signed-in user is not active
+     * @throws GroupNotFoundException          if the group does not exist, is invalidated or is private and the
+     *                                         user is not a member
+     * @throws GroupAccessDeniedException      if the user may not remove members
+     * @throws MembershipAlreadyEndedException if the user has no active membership but an ended one
+     * @throws MemberNotFoundException         if the user has no valid membership in the group
+     * @throws MemberNotRemovableException     if the member is the group owner or has a role that may not be removed
+     */
+    GroupDetail removeMember(String login, Long groupId, Long memberUserId);
 
     /**
      * Lists the valid groups the signed-in user is a current member of, sorted by name and then by identifier.

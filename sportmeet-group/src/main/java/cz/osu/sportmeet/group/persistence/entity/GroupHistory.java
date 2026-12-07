@@ -23,7 +23,8 @@ import java.time.OffsetDateTime;
 
 /**
  * Immutable entry of the group change history; once stored it is never updated (UC-04 SR-04-06).
- * Group attribute changes have no affected member; membership changes (such as joining) identify the member.
+ * Group attribute changes have no affected member; membership changes (such as joining) identify the member
+ * and the membership. Entries stored before the membership was recorded may have no membership.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -43,6 +44,9 @@ public class GroupHistory
 
     @Column(name = GroupHistorySchema.GROUP_ID, nullable = false, updatable = false)
     private Long groupId;
+
+    @Column(name = GroupHistorySchema.MEMBERSHIP_ID, updatable = false)
+    private @Nullable Long membershipId;
 
     @Column(name = GroupHistorySchema.MEMBER_USER_ID, updatable = false)
     private @Nullable Long memberUserId;
@@ -88,7 +92,7 @@ public class GroupHistory
         Preconditions.checkNotNull(attribute, "attribute must not be null");
         Preconditions.checkArgument(!attribute.concernsMember(), "A membership change must identify the member");
 
-        return create(groupId, null, attribute, oldValue, newValue, changedBy, changedByType, changedAt);
+        return create(groupId, null, null, attribute, oldValue, newValue, changedBy, changedByType, changedAt);
     }
 
     /**
@@ -96,6 +100,7 @@ public class GroupHistory
      * A USER actor requires an identifier, a SYSTEM actor must not have one.
      *
      * @param groupId       group the membership belongs to
+     * @param membershipId  changed membership
      * @param memberUserId  affected member
      * @param attribute     changed membership attribute
      * @param oldValue      previous value, or null
@@ -105,24 +110,27 @@ public class GroupHistory
      * @param changedAt     time of the change
      * @return new history entry
      */
-    public static GroupHistory ofMembershipAttribute(Long groupId, Long memberUserId, GroupHistoryAttribute attribute,
+    public static GroupHistory ofMembershipAttribute(Long groupId, Long membershipId, Long memberUserId,
+                                                     GroupHistoryAttribute attribute,
                                                      @Nullable String oldValue, @Nullable String newValue,
                                                      @Nullable Long changedBy, DataInfoObjectType changedByType,
                                                      OffsetDateTime changedAt)
     {
+        Preconditions.checkNotNull(membershipId, "membershipId must not be null");
         Preconditions.checkNotNull(memberUserId, "memberUserId must not be null");
         Preconditions.checkNotNull(attribute, "attribute must not be null");
         Preconditions.checkArgument(attribute.concernsMember(), "A group attribute change has no affected member");
 
-        return create(groupId, memberUserId, attribute, oldValue, newValue, changedBy, changedByType, changedAt);
+        return create(groupId, membershipId, memberUserId, attribute, oldValue, newValue, changedBy, changedByType,
+                changedAt);
     }
 
     /**
      * Shared part of both factories: checks the remaining arguments and fills the entry.
      * The factories have already decided whether the attribute must identify a member.
      */
-    private static GroupHistory create(Long groupId, @Nullable Long memberUserId, GroupHistoryAttribute attribute,
-                                       @Nullable String oldValue, @Nullable String newValue,
+    private static GroupHistory create(Long groupId, @Nullable Long membershipId, @Nullable Long memberUserId,
+                                       GroupHistoryAttribute attribute, @Nullable String oldValue, @Nullable String newValue,
                                        @Nullable Long changedBy, DataInfoObjectType changedByType,
                                        OffsetDateTime changedAt)
     {
@@ -133,6 +141,7 @@ public class GroupHistory
 
         GroupHistory entry = new GroupHistory();
         entry.groupId = groupId;
+        entry.membershipId = membershipId;
         entry.memberUserId = memberUserId;
         entry.attributeName = attribute;
         entry.oldValue = oldValue;

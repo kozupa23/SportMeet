@@ -94,8 +94,12 @@ class GroupMemberAddHttpTest
                     "{\"name\":\"Florbal Poruba\",\"version\":" + (version + 1) + "}").statusCode()).isEqualTo(200);
 
             List<Map<String, Object>> history = jdbcTemplate.queryForList(
-                    "SELECT ATTRIBUTE_NAME, OLD_VALUE, NEW_VALUE, CHANGED_BY FROM T_GROUP_HISTORY "
+                    "SELECT ATTRIBUTE_NAME, OLD_VALUE, NEW_VALUE, CHANGED_BY, MEMBERSHIP_ID FROM T_GROUP_HISTORY "
                             + "WHERE GROUP_ID = ? AND MEMBER_USER_ID = ? ORDER BY ID", groupId, targetId);
+            Long membershipId = jdbcTemplate.queryForObject(
+                    "SELECT ID FROM T_GROUP_MEMBERSHIP WHERE GROUP_ID = ? AND USER_ID = ?", Long.class, groupId,
+                    targetId);
+            assertThat(history).extracting(row -> row.get("MEMBERSHIP_ID")).containsOnly(membershipId);
             assertThat(history).extracting(row -> row.get("ATTRIBUTE_NAME"))
                     .containsExactly("MEMBERSHIP_STATUS", "MEMBERSHIP_ROLE");
             assertThat(history).extracting(row -> row.get("OLD_VALUE")).containsOnlyNulls();
