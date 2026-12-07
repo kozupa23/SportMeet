@@ -14,6 +14,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Rejects stale session principals after a password reset, even if explicit
@@ -85,6 +86,10 @@ public final class CredentialsVersionFilter extends OncePerRequestFilter
                 if (blocked)
                 {
                     response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+                    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+                    response.getWriter().write(
+                            "{\"type\":\"about:blank\",\"title\":\"User account not active\","
+                                    + "\"status\":403,\"detail\":\"User account not active.\"}");
                 }
                 response.setHeader("Cache-Control", "no-store");
 
