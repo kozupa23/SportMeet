@@ -244,7 +244,8 @@ class GroupUpdateHttpTest
     private List<Map<String, Object>> history(long groupId)
     {
         return jdbcTemplate.queryForList("SELECT ATTRIBUTE_NAME, OLD_VALUE, NEW_VALUE, CHANGED_BY, CHANGED_BY_TYPE, "
-                + "CHANGED_AT, MEMBER_USER_ID FROM T_GROUP_HISTORY WHERE GROUP_ID = ? ORDER BY ID", groupId);
+                + "CHANGED_AT, MEMBER_USER_ID FROM T_GROUP_HISTORY WHERE GROUP_ID = ? AND MEMBER_USER_ID IS NULL "
+                + "ORDER BY ID", groupId);
     }
 
     private long userId(String login)

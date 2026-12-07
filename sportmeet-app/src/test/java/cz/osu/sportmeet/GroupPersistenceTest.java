@@ -169,6 +169,10 @@ class GroupPersistenceTest
         assertThat(membershipRepository.findCurrentMembership(groupId, activeId)).isPresent();
         assertThat(membershipRepository.findCurrentMembership(groupId, endedId)).isEmpty();
         assertThat(membershipRepository.findCurrentMembership(groupId, invalidId)).isEmpty();
+        assertThat(membershipRepository.findCurrentMembershipsOfUser(activeId))
+                .extracting(Membership::getGroupId).containsExactly(groupId);
+        assertThat(membershipRepository.findCurrentMembershipsOfUser(endedId)).isEmpty();
+        assertThat(membershipRepository.findCurrentMembershipsOfUser(invalidId)).isEmpty();
 
         assertThat(groupRepository.findByIdAndValidTrue(groupId)).isPresent();
         jdbcTemplate.update("UPDATE T_GROUP SET VALID = FALSE WHERE ID = ?", groupId);

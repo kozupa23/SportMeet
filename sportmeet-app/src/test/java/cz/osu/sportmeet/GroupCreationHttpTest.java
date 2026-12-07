@@ -17,6 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -85,6 +87,34 @@ class GroupCreationHttpTest
                 assertThat(membership.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
                 assertThat(membership.isValid()).isTrue();
             });
+        }
+    }
+
+    /**
+     * The founder's joining is recorded in the group history as status and role, both by the founder.
+     */
+    @Test
+    void foundingRecordsOwnerMembershipInHistory() throws Exception
+    {
+        try (HttpClient client = HttpTestSupport.newClient())
+        {
+            http.registerAndLogin(client, HttpTestSupport.uniqueLogin("owner"));
+            long userId = http.json(http.get(client, ME)).get("id").asLong();
+
+            long groupId = http.json(post(client, "{\"name\":\"Basketbal\"}")).get("id").asLong();
+
+            List<Map<String, Object>> history = jdbcTemplate.queryForList("SELECT ATTRIBUTE_NAME, OLD_VALUE, "
+                    + "NEW_VALUE, MEMBER_USER_ID, CHANGED_BY, CHANGED_BY_TYPE FROM T_GROUP_HISTORY "
+                    + "WHERE GROUP_ID = ? ORDER BY ID", groupId);
+            assertThat(history).hasSize(2);
+            assertThat(history.get(0)).containsEntry("ATTRIBUTE_NAME", "MEMBERSHIP_STATUS")
+                    .containsEntry("OLD_VALUE", null).containsEntry("NEW_VALUE", "ACTIVE");
+            assertThat(history.get(1)).containsEntry("ATTRIBUTE_NAME", "MEMBERSHIP_ROLE")
+                    .containsEntry("OLD_VALUE", null).containsEntry("NEW_VALUE", "OWNER");
+            assertThat(history).allSatisfy(row -> assertThat(row)
+                    .containsEntry("MEMBER_USER_ID", userId)
+                    .containsEntry("CHANGED_BY", userId)
+                    .containsEntry("CHANGED_BY_TYPE", "USER"));
         }
     }
 
