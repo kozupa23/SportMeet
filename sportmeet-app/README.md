@@ -31,17 +31,20 @@ src/
 
 ## Odpovědnosti
 
-| Oblast | Aktuální řešení |
-|---|---|
-| Spuštění | `SportMeetApplication` |
-| Autentizace | Spring Security `formLogin` a `SportMeetUserDetailsService` |
-| Sessions | Spring Session JDBC nad relační databází |
-| HTTP API | `AuthController` a Spring Security autentizační filtry |
-| Persistence infrastruktura | Datasource, Flyway migrace |
-| Odchozí e-maily | `SmtpEmailSender` používající `JavaMailSender`; kontrakt v `sportmeet-common` |
-| Ověřování architektury | ArchUnit testy |
+| Oblast                     | Aktuální řešení                                                                            |
+|----------------------------|--------------------------------------------------------------------------------------------|
+| Spuštění                   | `SportMeetApplication`                                                                     |
+| Autentizace                | Spring Security `formLogin` a `SportMeetUserDetailsService`                                |
+| Sessions                   | Spring Session JDBC; po resetu kontrola `credentialsVersion` a odstranění starých sessions |
+| HTTP API                   | `AuthController`, `PasswordResetController` a Spring Security autentizační filtry          |
+| Persistence infrastruktura | Datasource, Flyway migrace                                                                 |
+| Odchozí e-maily            | `SmtpEmailSender` používající `JavaMailSender`; kontrakt v `sportmeet-common`              |
+| Ověřování architektury     | ArchUnit testy                                                                             |
 
 ### Autentizační API
+
+- `POST /api/v1/auth/password-reset-requests` – veřejné zahájení obnovy; doručení na aktuální e-mail účtu.
+- `POST /api/v1/auth/password-reset` – jednorázové nastavení nového hesla.
 
 - `GET /api/v1/auth/csrf` – získání CSRF tokenu.
 - `GET /api/v1/auth/session` – informace o aktuální autentizované session.
@@ -60,7 +63,12 @@ Mail službu budou moci využít například `sportmeet-user` (obnova hesla) a `
 
 Bez profilu `local` vyžaduje `application.properties` SMTP autentizaci, STARTTLS a ověřování identity serveru. Připojení se nastavuje pomocí `SMTP_HOST`, `SMTP_PORT` (výchozí 587), `SMTP_USERNAME`, `SMTP_PASSWORD` a `MAIL_FROM`. Přístupové údaje nepatří do repozitáře. Konfigurace neumožňuje tichý přechod na nešifrovaný SMTP přenos.
 
-Odeslání je zatím **synchronní**. Úspěšné volání potvrzuje přijetí zprávy SMTP transportem, nikoliv doručení do cílové schránky. Odesílající use case musí řešit pořadí databázové transakce a odeslání i následky případného selhání SMTP.
+Obecný adaptér `SmtpEmailSender` je **synchronní**, ale odesílání obnovovacích odkazů spouští `PasswordResetEmailListener`
+**asynchronně po commitu** databázové transakce. Úspěšná HTTP odpověď neznamená doručení e-mailu; bez outboxu zatím neexistuje
+garance opakovaného odeslání. Pro lokální smtp4dev aktivujte profil `local`.
+
+Obnova používá `PASSWORD_RESET_URL` (produkčně povinná HTTPS adresa), `PASSWORD_RESET_TOKEN_TTL` (výchozí `PT30M`) a tokeny uložené
+pouze jako hashe. Veřejné endpointy vyžadují CSRF a mají in-memory rate limiting.
 
 Další podrobnosti a bezpečnostní omezení jsou v [`docs/EMAIL_SENDING.md`](../docs/EMAIL_SENDING.md).
 
@@ -68,15 +76,17 @@ Další podrobnosti a bezpečnostní omezení jsou v [`docs/EMAIL_SENDING.md`](.
 
 Migrace se nacházejí v `src/main/resources/db/migration`; migrace závislé na databázi jsou v `src/main/resources/db/vendor/{vendor}` (`postgresql`, `h2`):
 
-| Migrace | Účel |
-|---|---|
-| `V1__initialize_database.sql` | Inicializace databáze |
-| `V2__create_user.sql` | Uživatelské účty |
-| `V3__create_spring_session.sql` | Tabulky Spring Session JDBC |
-| `V4__create_user_history.sql` | Historie změn uživatele |
-| `V5__create_group.sql` | Sportovní skupiny a členství |
-| `V5_1__create_group_membership_rules.sql` | Pravidla členství přes částečné unikátní indexy (jen PostgreSQL; verze pro H2 je prázdná) |
-| `V6__create_group_history.sql` | Historie změn skupin |
+| Migrace                                                           | Účel                                                                                      |
+|-------------------------------------------------------------------|-------------------------------------------------------------------------------------------|
+| `V1__initialize_database.sql`                                     | Inicializace databáze                                                                     |
+| `V2__create_user.sql`                                             | Uživatelské účty                                                                          |
+| `V3__create_spring_session.sql`                                   | Tabulky Spring Session JDBC                                                               |
+| `V4__create_user_history.sql`                                     | Historie změn uživatele                                                                   |
+| `V5__create_group.sql`, `V5_1__create_group_membership_rules.sql` | Skupiny a členství (vendor-specific část)                                                 |
+| `V8__create_password_reset.sql`                                   | Tokeny obnovy, revize přihlašovacích údajů a událost `PASSWORD_RESET`                     |
+| `V5__create_group.sql`                                            | Sportovní skupiny a členství                                                              |
+| `V5_1__create_group_membership_rules.sql`                         | Pravidla členství přes částečné unikátní indexy (jen PostgreSQL; verze pro H2 je prázdná) |
+| `V6__create_group_history.sql`                                    | Historie změn skupin                                                                      |
 
 Aplikované Flyway migrace neupravovat. Při změně schématu přidat další verzovanou migraci.
 
@@ -84,7 +94,7 @@ Aplikované Flyway migrace neupravovat. Při změně schématu přidat další v
 
 - Modul závisí na `sportmeet-user` a přes něj využívá také `sportmeet-common`.
 - Jako jediný backendový modul obsahuje hlavní Spring Boot entry point.
-- Konfigurace Spring Security, Spring Session a SMTP patří sem; doménovou správu uživatele řeší `sportmeet-user`.
+- Konfigurace Spring Security, Spring Session, recovery REST API a SMTP patří sem; doménovou správu uživatele řeší `sportmeet-user`.
 - Implementace `EmailSender` je infrastrukturní adaptér; obsah a pravidla konkrétních e-mailů zůstávají v příslušných doménových modulech.
 - Při integraci nových modulů zde přidávat pouze potřebné zapojení a infrastrukturu, nikoliv přenášet jejich business logiku do `sportmeet-app`.
 

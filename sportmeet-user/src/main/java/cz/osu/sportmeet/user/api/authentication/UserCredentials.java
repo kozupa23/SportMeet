@@ -16,7 +16,8 @@ import org.jspecify.annotations.NullMarked;
 public record UserCredentials(
         String login,
         String passwordHash,
-        boolean enabled)
+        boolean enabled,
+        long credentialsVersion)
 {
     /**
      * Validates required values.
@@ -25,6 +26,18 @@ public record UserCredentials(
     {
         Preconditions.checkNotNull(login);
         Preconditions.checkNotNull(passwordHash);
+    }
+
+    /**
+     * Compatibility constructor for callers without a session revision.
+     *
+     * @param login        normalized login
+     * @param passwordHash password hash
+     * @param enabled      account state
+     */
+    public UserCredentials(String login, String passwordHash, boolean enabled)
+    {
+        this(login, passwordHash, enabled, 0);
     }
 
     /**

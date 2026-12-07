@@ -22,4 +22,5 @@ public class UserSchema
     public static final String STATE = "STATE";
     public static final String VALID = "VALID";
     public static final String VERSION = "VERSION";
+    public static final String CREDENTIALS_VERSION = "CREDENTIALS_VERSION";
 }

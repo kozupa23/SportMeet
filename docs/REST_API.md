@@ -4,19 +4,21 @@
 
 ## Přehled endpointů
 
-| Metoda | Cesta | Modul | Přihlášení | CSRF | Úspěch |
-|---|---|---|---|---|---|
-| GET | `/api/v1/auth/csrf` | app | ne | ne | 200 JSON |
-| POST | `/api/v1/auth/login` | app / Spring Security | ne | **ano** | 204 bez těla |
-| POST | `/api/v1/auth/logout` | app / Spring Security | ano* | **ano** | 204 bez těla |
-| GET | `/api/v1/auth/session` | app | ano | ne | 200 JSON |
-| POST | `/api/v1/users` | user | ne | **výjimka** | 201 JSON + Location |
-| GET | `/api/v1/users/me` | user | ano | ne | 200 JSON |
-| PATCH | `/api/v1/users/me` | user | ano | **ano** | 200 JSON |
-| GET | `/api/v1/users/me/history` | user | ano | ne | 200 JSON |
-| POST | `/api/v1/groups` | group | ano | **ano** | 201 JSON + Location |
-| GET | `/api/v1/groups/{id}` | group | ano | ne | 200 JSON |
-| PATCH | `/api/v1/groups/{id}` | group | ano | **ano** | 200 JSON |
+| Metoda | Cesta                                  | Modul                 | Přihlášení | CSRF        | Úspěch              |
+|--------|----------------------------------------|-----------------------|------------|-------------|---------------------|
+| GET    | `/api/v1/auth/csrf`                    | app                   | ne         | ne          | 200 JSON            |
+| POST   | `/api/v1/auth/password-reset-requests` | app/user              | ne         | **ano**     | 202 bez těla        |
+| POST   | `/api/v1/auth/password-reset`          | app/user              | ne         | **ano**     | 204 bez těla        |
+| POST   | `/api/v1/auth/login`                   | app / Spring Security | ne         | **ano**     | 204 bez těla        |
+| POST   | `/api/v1/auth/logout`                  | app / Spring Security | ano*       | **ano**     | 204 bez těla        |
+| GET    | `/api/v1/auth/session`                 | app                   | ano        | ne          | 200 JSON            |
+| POST   | `/api/v1/users`                        | user                  | ne         | **výjimka** | 201 JSON + Location |
+| GET    | `/api/v1/users/me`                     | user                  | ano        | ne          | 200 JSON            |
+| PATCH  | `/api/v1/users/me`                     | user                  | ano        | **ano**     | 200 JSON            |
+| GET    | `/api/v1/users/me/history`             | user                  | ano        | ne          | 200 JSON            |
+| POST   | `/api/v1/groups`                       | group                 | ano        | **ano**     | 201 JSON + Location |
+| GET    | `/api/v1/groups/{id}`                  | group                 | ano        | ne          | 200 JSON            |
+| PATCH  | `/api/v1/groups/{id}`                  | group                 | ano        | **ano**     | 200 JSON            |
 
 *Odhlášení je bezpečnostní operace nad aktuální session; jeho přesná odezva bez platného přihlášení závisí na zpracování Spring Security a není samostatně deklarována controllerem. Pro FE doporučujeme volat ho z přihlášeného stavu.*
 
@@ -43,6 +45,56 @@
 ```
 
 `headerName` je součást kontraktu; nepředpokládejte pevný název hlavičky v klientovi. Hodnota tokenu je proměnlivá. Běžný test: `GET` vrátí neprázdné obě položky; mutační volání bez hlavičky selže s `403`.
+
+## Obnova zapomenutého hesla (US-03-06)
+
+Obnova hesla **nevyžaduje přihlášení**, obě operace však vyžadují CSRF token z `GET /api/v1/auth/csrf`. Ověření oprávnění probíhá
+pomocí jednorázového odkazu odeslaného na **aktuálně uloženou e-mailovou adresu uživatele**. Registrace bez ověření e-mailu zůstává
+beze změny; riziko chybně zadané nebo cizí e-mailové adresy je nutné přijmout jako známé bezpečnostní omezení.
+
+**POST `/api/v1/auth/password-reset-requests`** – zahájení
+
+```json
+{ "email": "runner@example.com" }
+```
+
+- **202 Accepted** pro existující, neexistující i nezpůsobilý účet; stejná prázdná odpověď také po dosažení limitu dané e-mailové
+  adresy.
+- **429 Too Many Requests** s `Retry-After` při překročení limitu IP adresy.
+- **400 Bad Request** pro chybně strukturovaný nebo neplatný vstup; **403** bez platného CSRF.
+- Pro `ACTIVE` účet se vydá 256bitový náhodný jednorázový token s konfigurovatelnou expirací, standardně 30 minut. Jeho hash se
+  uloží do PostgreSQL a po commitu se asynchronně odešle e-mail. Nová žádost odvolá předchozí nepoužité tokeny daného účtu.
+- Limity jedné instance aplikace: 10 žádostí/IP/hodina, 3 žádosti/normalizovaný e-mail/hodina. U více instancí je nutné zavést
+  sdílený rate limiter.
+
+**POST `/api/v1/auth/password-reset`** – dokončení
+
+```json
+{
+  "token": "jednorazovy-token-z-emailu",
+  "newPassword": "NewSafePassword-456!",
+  "confirmation": "NewSafePassword-456!"
+}
+```
+
+- **204 No Content** při úspěchu; uživatel není automaticky přihlášen.
+- **400 Bad Request** při neplatném, použitém, expirovaném tokenu, neplatném hesle či rozdílném potvrzení. Chyba neobsahuje
+  tajemství.
+- **429 Too Many Requests** s `Retry-After` po překročení limitu 10 pokusů/IP/5 minut; **403** bez CSRF.
+- Heslo používá stejná pravidla jako registrace (8 znaků až 72 UTF-8 bajtů), nesmí být shodné s původním.
+- V jedné transakci se uloží nový BCrypt hash, spotřebují/odvolají tokeny a vznikne jeden záznam `PASSWORD_RESET` bez hesel nebo
+  tokenů.
+- Všechny staré sessions jsou zneplatněny pomocí serverově ověřované revize přihlašovacích údajů; Spring Session JDBC následně
+  provede jejich fyzické odstranění, je-li dostupné.
+- Reset je dostupný jen pro `ACTIVE` účet, jeho stav nikdy nemění.
+
+**Bezpečnost resetovacího odkazu:** Frontend musí převzít token z URL a odstranit jej z adresního řádku (např.
+`history.replaceState`) ještě před načítáním externích zdrojů. Stránka nesmí posílat token do analytiky, referreru ani logů, nesmí
+jej ukládat do `localStorage` a má používat `Referrer-Policy: no-referrer` a `Cache-Control: no-store`. Produkční
+`PASSWORD_RESET_URL` musí být HTTPS a nesmí být odvozena z HTTP hlaviček.
+
+**Provozní omezení:** SMTP doručování je nyní best-effort asynchronní po commitu, nikoli garantované; při výpadku infrastruktury
+může být token vydán, ale e-mail nedoručen. Garantované opakování by vyžadovalo outbox.
 
 ## 2. Přihlášení
 

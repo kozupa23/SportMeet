@@ -1,5 +1,6 @@
 package cz.osu.sportmeet.config;
 
+import cz.osu.sportmeet.user.api.authentication.UserAuthenticationFacade;
 import jakarta.servlet.DispatcherType;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.context.annotation.Bean;
@@ -13,6 +14,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 
 /**
  * Configures session authentication, authorization and CSRF for SportMeet.
@@ -29,15 +31,18 @@ public class SecurityConfiguration
      * Configures authentication, authorization, CSRF and session management.
      *
      * @param http Spring Security HTTP configuration builder
+     * @param userAuthenticationFacade current account credential revision lookup
      * @return configured security filter chain
      */
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http)
+    SecurityFilterChain securityFilterChain(HttpSecurity http, UserAuthenticationFacade userAuthenticationFacade)
     {
         http.authorizeHttpRequests(requests -> requests
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/users").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/password-reset-requests",
+                        "/api/v1/auth/password-reset").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                 .anyRequest().authenticated());
 
@@ -54,18 +59,20 @@ public class SecurityConfiguration
                 .loginProcessingUrl("/api/v1/auth/login")
                 .usernameParameter("login")
                 .passwordParameter("password")
-                .successHandler((request, response, authentication) -> response.setStatus(204))
-                .failureHandler((request, response, exception) -> response.setStatus(401)));
+                .successHandler((ignoredRequest, response, ignoredAuthentication) -> response.setStatus(204))
+                .failureHandler((ignoredRequest, response, ignoredException) -> response.setStatus(401)));
 
         http.logout(logout -> logout
                 .logoutUrl("/api/v1/auth/logout")
                 .invalidateHttpSession(true)
                 .clearAuthentication(true)
                 .deleteCookies("SESSION")
-                .logoutSuccessHandler((request, response, authentication) -> response.setStatus(204)));
+                .logoutSuccessHandler((ignoredRequest, response, ignoredAuthentication) -> response.setStatus(204)));
 
         http.exceptionHandling(exceptions -> exceptions
-                .authenticationEntryPoint((request, response, exception) -> response.setStatus(401)));
+                .authenticationEntryPoint((ignoredRequest, response, ignoredException) -> response.setStatus(401)));
+
+        http.addFilterBefore(new CredentialsVersionFilter(userAuthenticationFacade), AuthorizationFilter.class);
 
         http.requestCache(AbstractHttpConfigurer::disable);
         http.httpBasic(AbstractHttpConfigurer::disable);
