@@ -64,7 +64,7 @@ public class UserHistory
     /**
      * Creates history of a single changed attribute.
      * A USER actor requires an identifier, a SYSTEM actor must not have one.
-     * Password changes must always omit both values.
+     * Password changes and password resets must always omit both values.
      */
     public static UserHistory of(Long userId, UserHistoryAttribute attribute,
                                  @Nullable String oldValue, @Nullable String newValue,
@@ -76,7 +76,8 @@ public class UserHistory
         Preconditions.checkNotNull(changedByType, "changedByType must not be null");
         Preconditions.checkNotNull(at, "at must not be null");
         changedByType.validateActorId(changedBy);
-        Preconditions.checkArgument(attribute != UserHistoryAttribute.PASSWORD ||
+        Preconditions.checkArgument((attribute != UserHistoryAttribute.PASSWORD
+                        && attribute != UserHistoryAttribute.PASSWORD_RESET) ||
                         (oldValue == null && newValue == null),
                 "Password history must not contain values");
 

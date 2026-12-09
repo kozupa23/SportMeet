@@ -6,7 +6,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Identifies the category of actor responsible for
- * creating or modifying a persistent entity.
+ * creating or modifying a persistent entity, or recovering an account.
  *
  * @author Pavel Kozumplik
  * @since 0.1.0
@@ -15,11 +15,12 @@ import org.jspecify.annotations.Nullable;
 public enum DataInfoObjectType
 {
     USER,
-    SYSTEM;
+    SYSTEM,
+    RECOVERY;
 
     /**
      * Verifies that the actor identifier matches this actor category:
-     * a USER actor requires an identifier, a SYSTEM actor must not have one.
+     * a USER actor requires an identifier; SYSTEM and RECOVERY actors must not have one.
      *
      * @param actorId identifier of the acting user, or null for SYSTEM
      * @throws IllegalArgumentException if the identifier does not match the category
@@ -28,7 +29,7 @@ public enum DataInfoObjectType
     {
         Preconditions.checkArgument(this != USER || actorId != null,
                 "A USER actor requires an identifier");
-        Preconditions.checkArgument(this != SYSTEM || actorId == null,
-                "A SYSTEM actor cannot have a user identifier");
+        Preconditions.checkArgument(this == USER || actorId == null,
+                "Non-user actors cannot have a user identifier");
     }
 }

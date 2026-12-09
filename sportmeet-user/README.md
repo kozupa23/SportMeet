@@ -2,7 +2,8 @@
 
 ## Účel modulu
 
-`sportmeet-user` zajišťuje správu uživatelských účtů: registraci, načítání a úpravu vlastního profilu, poskytování přihlašovacích údajů bezpečnostní vrstvě a evidenci historie změn účtu.
+`sportmeet-user` zajišťuje správu uživatelských účtů: registraci, obnovu zapomenutého hesla, načítání a úpravu vlastního profilu,
+poskytování přihlašovacích údajů bezpečnostní vrstvě a evidenci historie změn účtu.
 
 Modul obsahuje pravidla a data související s uživatelem. Samotnou konfiguraci Spring Security, HTTP session a přihlašovací filtr spravuje `sportmeet-app`.
 
@@ -15,6 +16,7 @@ src/
 ├── main/java/cz/osu/sportmeet/user/
 │   ├── api/                         # REST controllery, DTO a mapování chyb
 │   │   ├── authentication/          # Kontrakt pro autentizační integraci
+│   │   ├── recovery/                # Veřejný kontrakt obnovy a bezpečnostní události
 │   │   └── dto/                     # HTTP request/response modely
 │   ├── application/                 # Use casy, fasády a jejich implementace
 │   │   ├── dto/                     # Aplikační vstupy a výstupy
@@ -23,7 +25,7 @@ src/
 │   ├── domain/                      # Stavy, doménové pojmy a události
 │   │   └── event/                   # Události změn uživatelského účtu
 │   └── persistence/                 # JPA model a databázový přístup
-│       ├── entity/                  # User, UserHistory
+│       ├── entity/                  # User, UserHistory, PasswordResetToken
 │       ├── repository/              # Spring Data repository
 │       └── schema/                  # Názvy databázových objektů
 └── test/java/.../user/             # Unit testy domény a aplikační vrstvy
@@ -47,7 +49,8 @@ JPA entita `User` v aktuální implementaci obsahuje také chování pro úpravu
 | `PATCH` | `/api/v1/users/me` | Úprava vlastního profilu |
 | `GET` | `/api/v1/users/me/history` | Stránkovaná historie změn účtu |
 
-Přihlášení, odhlášení a pomocné autentizační endpointy zajišťuje `sportmeet-app`, nikoliv tento modul. Přehled skupin přihlášeného uživatele `GET /api/v1/users/me/groups` leží pod stejnou cestou, ale poskytuje ho `sportmeet-group`.
+Přihlášení, odhlášení, `POST /api/v1/auth/password-reset-requests` a `POST /api/v1/auth/password-reset` zajišťuje transportní vrstva
+`sportmeet-app` přes veřejný kontrakt uživatelského modulu.
 
 ## Hlavní komponenty
 
@@ -55,7 +58,9 @@ Přihlášení, odhlášení a pomocné autentizační endpointy zajišťuje `sp
 - `CurrentUserFacade` / `CurrentUserFacadeImpl` – detail profilu, jeho úprava a historie.
 - `UserAuthenticationFacade` / `UserAuthenticationFacadeImpl` – veřejný kontrakt pro získání přihlašovacích údajů bez přímého přístupu bezpečnostní konfigurace k repository.
 - `UserLookupFacade` / `UserLookupFacadeImpl` – veřejný kontrakt pro ostatní moduly (např. `sportmeet-group`): ID aktivního uživatele podle loginu (`findActiveUserId`) a `UserSummary` (ID a zobrazované jméno) pro více uživatelů jedním dotazem (`findUserSummaries`).
-- `UserValidator` – aplikační validace uživatelských údajů.
+- `PasswordResetFacade` / `PasswordResetFacadeImpl` – vydání a bezpečné spotřebování jednorázového obnovovacího tokenu.
+- `PasswordResetTokenRepository`, `PasswordResetTokens` – persistence hashů tokenů a generování 256bitových tajemství.
+- `UserValidator` – společná validace registračních a obnovovaných hesel.
 - `User`, `UserHistory` – aktuální stav účtu a historické záznamy.
 - `UserAttributeChanged`, `UserHistoryRecorder` – zaznamenávání vybraných změn účtu.
 
@@ -79,7 +84,8 @@ Příznak `-am` sestaví i závislé Maven moduly. Na Windows použijte `mvnw.cm
 
 ## Rozsah aktuální implementace
 
-Registrace vytváří aktivní účet bez potvrzování e-mailové adresy. Obnova zapomenutého hesla ani rate limiting nejsou v této verzi projektu součástí `sportmeet-user`; jde o plánované bezpečnostní rozšíření.
+Registrace vytváří aktivní účet bez potvrzování e-mailové adresy. Obnova hesla zasílá odkaz na právě evidovaný e-mail účtu.
+Rate limiting a odesílání e-mailů zajišťuje infrastruktura `sportmeet-app`; tokeny, změny hashe a historie patří `sportmeet-user`.
 
 ## Průchod požadavku od REST API do databáze
 

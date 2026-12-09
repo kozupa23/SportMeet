@@ -78,6 +78,9 @@ public class User implements MainDatabaseEntity
     @Embedded
     private DataInfo dataInfo;
 
+    @Column(name = UserSchema.CREDENTIALS_VERSION, nullable = false)
+    private long credentialsVersion;
+
     @Version
     @Column(name = UserSchema.VERSION, nullable = false)
     private @Nullable Long version;
@@ -191,6 +194,25 @@ public class User implements MainDatabaseEntity
     }
 
     /**
+     * Changes the password after validation and proof of account ownership.
+     * Records only the security event, never credential material.
+     *
+     * @param encodedPassword safely encoded replacement password
+     * @param changedAt       UTC time of successful recovery
+     */
+    public void resetPassword(String encodedPassword, OffsetDateTime changedAt)
+    {
+        Preconditions.checkArgument(!Strings.isNullOrEmpty(encodedPassword), "Encoded password is required.");
+        Preconditions.checkNotNull(changedAt, "changedAt must not be null");
+
+        passwordHash = encodedPassword;
+        credentialsVersion++;
+        dataInfo.markModified(changedAt, null, DataInfoObjectType.SYSTEM);
+        registerChange(UserHistoryAttribute.PASSWORD_RESET, null, null, changedAt, null,
+                DataInfoObjectType.RECOVERY);
+    }
+
+    /**
      * Returns events registered since the last publication.
      * Invoked by Spring Data after {@code save*}; also useful for verifying domain behaviour.
      *
@@ -206,6 +228,7 @@ public class User implements MainDatabaseEntity
      * Discards events after Spring Data has published them.
      */
     @AfterDomainEventPublication
+    @SuppressWarnings("unused")
     void clearDomainEvents()
     {
         domainEvents.clear();

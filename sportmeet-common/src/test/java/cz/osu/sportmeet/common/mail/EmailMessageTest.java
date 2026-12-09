@@ -16,6 +16,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class EmailMessageTest
 {
     @Test
+    void shouldNotRevealPasswordResetSecretsInToString()
+    {
+        EmailMessage message = new EmailMessage("runner@example.com", "Reset", "token-secret");
+        assertThat(message.toString()).doesNotContain("runner@example.com", "token-secret");
+    }
+
+    @Test
     void shouldAcceptEmailForUnregisteredRecipient()
     {
         EmailMessage message = new EmailMessage("new.member@example.com", "Invitation", "Join the group.\nOpen the link.");

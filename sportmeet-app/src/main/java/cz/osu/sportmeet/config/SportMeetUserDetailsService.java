@@ -4,7 +4,6 @@ import com.google.common.base.Preconditions;
 import cz.osu.sportmeet.user.api.authentication.UserAuthenticationFacade;
 import cz.osu.sportmeet.user.api.authentication.UserCredentials;
 import org.jspecify.annotations.NullMarked;
-import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -50,10 +49,6 @@ public final class SportMeetUserDetailsService implements UserDetailsService
         UserCredentials credentials = userAuthenticationFacade.findByLogin(username)
                 .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
 
-        return User.withUsername(credentials.login())
-                .password(credentials.passwordHash())
-                .roles("USER")
-                .disabled(!credentials.enabled())
-                .build();
+        return new SportMeetPrincipal(credentials);
     }
 }
