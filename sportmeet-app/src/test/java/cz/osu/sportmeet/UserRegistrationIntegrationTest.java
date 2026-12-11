@@ -57,7 +57,7 @@ class UserRegistrationIntegrationTest
     {
         var response = mockMvc.perform(post("/api/v1/users")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(""" 
+                        .content("""
                                 {"login":"  SportsFan ","displayName":"Sport Fan","email":"  SportsFan@Example.COM ","password":"safe-password-123"}
                                 """))
                 .andExpect(status().isCreated())
@@ -97,12 +97,40 @@ class UserRegistrationIntegrationTest
                                 """))
                 .andExpect(status().isCreated());
 
+
+        // KAN-131: Save the original user and account count
+        // before attempting duplicate registration.
+        var originalUser = jdbcTemplate.queryForMap(
+            "SELECT * FROM T_USER WHERE LOGIN = ?", "casefan");
+
+        var countBefore = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM T_USER", Integer.class);
+
         mockMvc.perform(post("/api/v1/users")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"login":"CASEFAN","displayName":"Sport Fan","email":"case-two@example.com","password":"safe-password-456"}
                                 """))
                 .andExpect(status().isConflict());
+
+
+        // KAN-131: Verify that exactly one account exists
+        // and the duplicate registration created no new user.
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM T_USER WHERE LOGIN = ?",
+            Integer.class, "casefan"
+        )).isEqualTo(1);
+
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM T_USER", Integer.class
+        )).isEqualTo(countBefore);
+
+        // KAN-131: Verify that the original account
+        // has not been modified.
+        assertThat(jdbcTemplate.queryForMap(
+            "SELECT * FROM T_USER WHERE LOGIN = ?", "casefan"
+        )).isEqualTo(originalUser);
+
         assertThat(userRepository.existsByLogin("casefan")).isTrue();
     }
 
