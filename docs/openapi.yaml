@@ -13,6 +13,7 @@ tags:
   - name: Authentication
   - name: Users
   - name: Groups
+  - name: Events
 security:
   - sessionCookie: []
 paths:
@@ -445,6 +446,55 @@ paths:
                 status: 409
                 detail: The user is already an active member of the group.
                 instance: /api/v1/groups/1/members
+  /api/v1/groups/{groupId}/events:
+    post:
+      tags: [Events]
+      summary: Create a single non-recurring sports event in a group
+      description: |
+        Only an ACTIVE member with role OWNER or SECONDARY_OWNER in a valid group may create an event.
+        The author is derived from the session; the organizer is not automatically registered as attending.
+        Time fields are OffsetDateTime values. The start and registration deadline must be strictly
+        in the future; deadline must precede start and end must follow start.
+        The Location header identifies the new event; a GET event detail endpoint is not yet implemented.
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateEventRequest' }
+      responses:
+        '201':
+          description: Event created with status PLANNED
+          headers:
+            Location:
+              description: URI identifying the created event (GET not yet implemented)
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventResponse' }
+        '400':
+          description: Malformed request or invalid event fields, times or capacity
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '401': { description: Not authenticated; no JSON body guaranteed }
+        '403':
+          description: Missing CSRF, inactive account or insufficient group role/membership
+        '404':
+          description: Group missing, invalid or hidden
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '409':
+          description: Concurrent group or membership modification
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
 components:
   securitySchemes:
     sessionCookie:
@@ -504,6 +554,36 @@ components:
             detail: Group not found.
             instance: /api/v1/groups/1
   schemas:
+    CreateEventRequest:
+      type: object
+      description: A single event occurrence; group and author are resolved server-side
+      required: [title, place, startsAt, endsAt, registrationDeadline]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 150 }
+        description: { type: string, nullable: true, maxLength: 2000 }
+        place: { type: string, minLength: 1, maxLength: 255 }
+        startsAt: { type: string, format: date-time, description: Must be strictly in the future }
+        endsAt: { type: string, format: date-time, description: Must be after startsAt }
+        registrationDeadline: { type: string, format: date-time, description: Must be in the future and before startsAt }
+        capacityLimit: { type: integer, format: int32, minimum: 1, nullable: true, description: Null means unlimited }
+    EventStatus:
+      type: string
+      enum: [PLANNED, CANCELLED, COMPLETED]
+    EventResponse:
+      type: object
+      required: [id, groupId, authorId, title, description, place, startsAt, endsAt, registrationDeadline, capacityLimit, status]
+      properties:
+        id: { type: integer, format: int64 }
+        groupId: { type: integer, format: int64 }
+        authorId: { type: integer, format: int64 }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        place: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        registrationDeadline: { type: string, format: date-time }
+        capacityLimit: { type: integer, format: int32, nullable: true }
+        status: { $ref: '#/components/schemas/EventStatus' }
     CsrfResponse:
       type: object
       required: [headerName, token]

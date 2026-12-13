@@ -21,6 +21,7 @@
 | PATCH  | `/api/v1/groups/{id}`                  | group                 | ano        | **ano**     | 200 JSON            |
 | POST | `/api/v1/groups/{id}/members` | group | ano | **ano** | 201 JSON |
 | GET | `/api/v1/users/me/groups` | group | ano | ne | 200 JSON |
+| POST | `/api/v1/groups/{groupId}/events` | event | ano | **ano** | 201 JSON + Location |
 
 
 *Odhlášení je bezpečnostní operace nad aktuální session; jeho přesná odezva bez platného přihlášení závisí na zpracování Spring Security a není samostatně deklarována controllerem. Pro FE doporučujeme volat ho z přihlášeného stavu.*
@@ -28,10 +29,10 @@
 ## Společné konvence
 
 - **Autentizace:** session cookie `SESSION` (Spring Session JDBC). Prohlížeč musí zachovat cookie mezi požadavky. Na frontendu typicky `fetch(url, { credentials: 'include' })`; při jiné origin konfiguraci je nutné správně nastavit CORS a cookie policy. Backend sám teď CORS explicitně nenastavuje.
-- **CSRF:** načíst `GET /api/v1/auth/csrf`, převzít `headerName` a `token` a připojit je jako HTTP header při přihlášení, odhlášení, aktualizaci profilu, založení a úpravě skupiny a přidání člena. Registrace `POST /api/v1/users` je aktuálně z CSRF vyňata. Token se může změnit po přihlášení/odhlášení; pak ho znovu načíst.
+- **CSRF:** načíst `GET /api/v1/auth/csrf`, převzít `headerName` a `token` a připojit je jako HTTP header při přihlášení, odhlášení, aktualizaci profilu, založení a úpravě skupiny, přidání člena a vytvoření sportovní akce. Registrace `POST /api/v1/users` je aktuálně z CSRF vyňata. Token se může změnit po přihlášení/odhlášení; pak ho znovu načíst.
 - **Content-Type:** běžné JSON requesty `application/json`. **Přihlášení je výjimka**: `application/x-www-form-urlencoded`, parametry `login` a `password`.
 - **Časy:** JSON datumy jsou serializované `OffsetDateTime`, tedy ISO-8601 s offsetem, např. `2026-11-23T19:30:00Z`. `updatedAt` může být `null`.
-- **Chybové odpovědi:** validační/konfliktní chyby z `sportmeet-user` a validační, autorizační, „nenalezeno“ a konfliktní chyby z `sportmeet-group` mají formát Spring `ProblemDetail` (typicky `type`, `title`, `status`, `detail`, případně `instance`). Bezpečnostní `401/403` a neúspěšné přihlášení mohou mít **prázdné tělo**. FE nesmí automaticky předpokládat JSON u všech chyb.
+- **Chybové odpovědi:** validační/konfliktní chyby z `sportmeet-user` a validační, autorizační, „nenalezeno“ a konfliktní chyby z `sportmeet-group` a chyby vytvoření akce z `sportmeet-event` mají formát Spring `ProblemDetail` (typicky `type`, `title`, `status`, `detail`, případně `instance`). Bezpečnostní `401/403` a neúspěšné přihlášení mohou mít **prázdné tělo**. FE nesmí automaticky předpokládat JSON u všech chyb.
 
 ## 1. Získání CSRF tokenu
 
@@ -512,6 +513,74 @@ Položky jsou seřazené podle `name`, při shodě podle `id`, takže stránky j
 | **403** | účet přihlášeného uživatele už není `ACTIVE` | `ProblemDetail`, `title` = `User account not active` |
 
 Stránkování se kontroluje před stavem účtu, stejně jako u historie účtu (sekce 8).
+
+## 14. Vytvoření jednorázové sportovní akce (US-05-01)
+
+**POST** `/api/v1/groups/{groupId}/events` · vyžaduje přihlášení a CSRF · JSON.
+
+Akci může vytvořit pouze aktivní člen platné skupiny s rolí `OWNER` nebo `SECONDARY_OWNER`.
+Autor se určuje podle přihlášené session, neposílá se v requestu. Organizátor není
+při vytvoření automaticky přihlášen na akci a nevzniká záznam účasti.
+
+| Pole | Typ | Povinné | API validace / aplikační pravidlo |
+|---|---|---|---|
+| `title` | string | ano | po `strip()` neprázdný text s viditelným znakem, max **150**, bez řídicích znaků |
+| `description` | string/null | ne | po `strip()` max **2000**; bez nepovolených řídicích znaků; prázdný text se ukládá jako `null` |
+| `place` | string | ano | po `strip()` neprázdný text s viditelným znakem, max **255**, bez řídicích znaků |
+| `startsAt` | ISO-8601 datetime s offsetem | ano | musí ležet striktně v budoucnosti |
+| `endsAt` | ISO-8601 datetime s offsetem | ano | musí být po `startsAt` |
+| `registrationDeadline` | ISO-8601 datetime s offsetem | ano | musí ležet striktně v budoucnosti a před `startsAt` |
+| `capacityLimit` | integer/null | ne | kladné číslo; `null` znamená neomezenou kapacitu |
+
+Příklad:
+
+```json
+{
+  "title": "Florbalový trénink",
+  "description": "Večerní trénink",
+  "place": "Sportovní hala",
+  "startsAt": "2027-01-15T18:00:00+01:00",
+  "endsAt": "2027-01-15T19:30:00+01:00",
+  "registrationDeadline": "2027-01-14T18:00:00+01:00",
+  "capacityLimit": 20
+}
+```
+
+**201 Created**, `Location: /api/v1/groups/42/events/105`:
+
+```json
+{
+  "id": 105,
+  "groupId": 42,
+  "authorId": 17,
+  "title": "Florbalový trénink",
+  "description": "Večerní trénink",
+  "place": "Sportovní hala",
+  "startsAt": "2027-01-15T18:00:00+01:00",
+  "endsAt": "2027-01-15T19:30:00+01:00",
+  "registrationDeadline": "2027-01-14T18:00:00+01:00",
+  "capacityLimit": 20,
+  "status": "PLANNED"
+}
+```
+
+Datumy se zpracovávají jako `OffsetDateTime`; validace porovnává časové okamžiky vůči
+`OffsetDateTime.now(ZoneOffset.UTC)`. Nová akce má stav `PLANNED` a je platná.
+Request neobsahuje `groupId`, `authorId`, `status`, auditní údaje ani `version`.
+
+| Stav | Příčina | Tělo |
+|---|---|---|
+| **400** | neplatný JSON, chybný formát datumů, chybějící údaje, neplatné délky, časové podmínky nebo kapacita | `ProblemDetail`, titulek `Invalid event request` nebo `Invalid event data` |
+| **401** | chybějící session | bez zaručeného JSON těla |
+| **403** | chybějící CSRF, neaktivní účet nebo nedostatečná role/členství | chyby autorizace mohou mít `ProblemDetail`; CSRF obvykle bez něj |
+| **404** | cílová skupina neexistuje, je neplatná nebo není přístupná | `ProblemDetail`, `Group not found` |
+| **409** | konflikt při souběžné změně skupiny nebo členství | `ProblemDetail`, `Group modified concurrently` |
+
+Ukládání probíhá transakčně. Oprávnění se ověřuje přes veřejný kontrakt modulu
+`group`; změna skupiny nebo členství během vytváření může vyvolat konflikt.
+`Location` označuje vytvořený resource, **GET detailu akce v této iteraci ještě
+není implementován**. Opakování akcí, seskupování a potvrzování účasti budou
+přidány samostatně.
 
 ## Typický scénář pro frontend a API testy
 
