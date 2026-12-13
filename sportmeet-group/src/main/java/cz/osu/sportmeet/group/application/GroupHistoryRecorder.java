@@ -62,8 +62,8 @@ public class GroupHistoryRecorder
     {
         Preconditions.checkNotNull(event, "event must not be null");
 
-        groupHistoryRepository.save(GroupHistory.ofMembershipAttribute(event.groupId(), event.memberUserId(),
-                event.attribute(), event.oldValue(), event.newValue(), event.changedBy(), event.changedByType(),
-                event.changedAt()));
+        groupHistoryRepository.save(GroupHistory.ofMembershipAttribute(event.groupId(), event.membershipId(),
+                event.memberUserId(), event.attribute(), event.oldValue(), event.newValue(), event.changedBy(),
+                event.changedByType(), event.changedAt()));
     }
 }

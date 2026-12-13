@@ -191,6 +191,10 @@ class GroupPersistenceTest
                 GroupVisibility.PRIVATE, founderId, CREATED_AT)).getId();
         String insert = "INSERT INTO T_GROUP_HISTORY (GROUP_ID, MEMBER_USER_ID, ATTRIBUTE_NAME, OLD_VALUE, NEW_VALUE, "
                 + "CHANGED_BY, CHANGED_BY_TYPE, CHANGED_AT) VALUES (?, ?, ?, 'old', 'new', ?, ?, CURRENT_TIMESTAMP)";
+        String insertWithMembership = "INSERT INTO T_GROUP_HISTORY (GROUP_ID, MEMBERSHIP_ID, MEMBER_USER_ID, "
+                + "ATTRIBUTE_NAME, OLD_VALUE, NEW_VALUE, CHANGED_BY, CHANGED_BY_TYPE, CHANGED_AT) "
+                + "VALUES (?, ?, ?, ?, 'old', 'new', ?, 'USER', CURRENT_TIMESTAMP)";
+        Long membershipId = membershipRepository.saveAndFlush(Membership.owner(groupId, founderId, CREATED_AT)).getId();
 
         assertThat(jdbcTemplate.update(insert, groupId, null, "NAME", founderId, "USER")).isEqualTo(1);
         assertThat(jdbcTemplate.update(insert, groupId, null, "VALID", null, "SYSTEM")).isEqualTo(1);
@@ -207,6 +211,13 @@ class GroupPersistenceTest
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> jdbcTemplate.update(insert, groupId, founderId, "NAME", founderId, "USER"))
                 .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThat(jdbcTemplate.update(insertWithMembership, groupId, membershipId, founderId, "MEMBERSHIP_ROLE",
+                founderId)).isEqualTo(1);
+        assertThatThrownBy(() -> jdbcTemplate.update(insertWithMembership, groupId, membershipId, null, "NAME",
+                founderId)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update(insertWithMembership, groupId, membershipId + 1000, founderId,
+                "MEMBERSHIP_ROLE", founderId)).isInstanceOf(DataIntegrityViolationException.class);
     }
 
     /**

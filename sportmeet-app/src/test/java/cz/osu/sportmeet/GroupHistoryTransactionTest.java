@@ -29,7 +29,7 @@ import static org.mockito.Mockito.when;
 /**
  * US-04-03 AC6, US-04-04 and UC-04 SR-04-05: a change of the group (or a new membership) and its history
  * entry are stored atomically. The history repository is replaced by a failing mock; the already flushed
- * group change, or the new membership, must be rolled back.
+ * group change, the new membership, or the ended membership must be rolled back.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -91,5 +91,33 @@ class GroupHistoryTransactionTest
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM T_GROUP_MEMBERSHIP WHERE GROUP_ID = ? AND USER_ID = ?",
                 Integer.class, groupId, targetId)).isZero();
+    }
+
+    @Test
+    void historyFailureRollsBackTheEndedMembership()
+    {
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        String owner = "owner" + suffix;
+        String target = "target" + suffix;
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        userRepository.saveAndFlush(User.create(owner, "Owner", owner + "@example.com", "encoded", now));
+        Long targetId = userRepository.saveAndFlush(
+                User.create(target, "Target", target + "@example.com", "encoded", now)).getId();
+        Long groupId = groupFacade.createGroup(owner, new CreateGroupInput("Original", null, null)).id();
+        Long versionAfterAdd = groupFacade.addMember(owner, groupId, new AddMemberInput(target)).version();
+        when(groupHistoryRepository.save(any(GroupHistory.class)))
+                .thenThrow(new DataIntegrityViolationException("Simulated history failure"));
+
+        assertThatThrownBy(() -> groupFacade.removeMember(owner, groupId, targetId))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT STATUS FROM T_GROUP_MEMBERSHIP WHERE GROUP_ID = ? AND USER_ID = ?",
+                String.class, groupId, targetId)).isEqualTo("ACTIVE");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM T_GROUP_MEMBERSHIP WHERE GROUP_ID = ? AND USER_ID = ? AND ENDED_AT IS NULL",
+                Integer.class, groupId, targetId)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT VERSION FROM T_GROUP WHERE ID = ?", Long.class, groupId))
+                .isEqualTo(versionAfterAdd);
     }
 }
