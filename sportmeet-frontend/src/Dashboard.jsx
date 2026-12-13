@@ -12,26 +12,27 @@ export default function Dashboard() {
   const [isLoginOpen, setIsLoginOpen] = useState(false);
 
   useEffect(() => {
-      let active = true;
-      currentUser().then(user => {
-          if (active) setUser(user);
+    let active = true;
+    currentUser()
+      .then((user) => {
+        if (active) setUser(user);
       })
-      .catch(err => {
-          if (active) setError(err.message);
+      .catch((err) => {
+        if (active) setError(err.message);
       });
-      return () => {
-          active = false;
-      };
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function handleLogout() {
-      try {
-          await logout();
-          setUser(null);
-          setError('');
-      } catch (err) {
-          setError(err.message);
-      }
+    try {
+      await logout();
+      setUser(null);
+      setError('');
+    } catch (err) {
+      setError(err.message);
+    }
   }
 
   const handleLoginSuccess = async (email, password) => {
@@ -44,18 +45,16 @@ export default function Dashboard() {
   return (
     <div className="dashboard-layout">
       {/* Vložení sdílené horní lišty */}
-      <Navbar 
-        user={user} 
-        error={error} 
-        handleLogout={handleLogout} 
-        onOpenLogin={() => setIsLoginOpen(true)} 
+      <Navbar
+        user={user}
+        error={error}
+        handleLogout={handleLogout}
+        onOpenLogin={() => setIsLoginOpen(true)}
       />
-    
+
       {/* Pravá strana */}
       <main className="dashboard-main">
-        
         <div className="sportmeet-wrapper">
-          
           {/* Úvodní Hero sekce */}
           <div className="hero-section">
             <h1 className="hero-title">Váš tým. Vaše akce. Jedno místo.</h1>
@@ -67,7 +66,9 @@ export default function Dashboard() {
           {/* Tři kroky */}
           <div className="steps-section">
             <h2 className="section-title-center">Tři kroky</h2>
-            <p style={{ textAlign: 'center', color: 'var(--text-muted)', margin: '0 0 10px 0' }}>Jednoduché založení a plánování. Stačí vám tři kroky.</p>
+            <p className="section-subtitle-center">
+              Jednoduché založení a plánování. Stačí vám tři kroky.
+            </p>
             <div className="steps-grid">
               <div className="step-card">
                 <span className="step-badge">1</span>
@@ -86,11 +87,13 @@ export default function Dashboard() {
               </div>
             </div>
           </div>
-          
+
           {/* Sekce 1: Nahradí nástroje, které dnes používáte */}
           <div className="section-intro">
             <h2>Nahradí nástroje, které dnes používáte</h2>
-            <p>Většina klubů organizuje tréninky přes skupinový chat, sdílený kalendář a tabulku. Informace se ztrácejí a nikdo pořádně neví, kdo přijde.</p>
+            <p>
+              Většina klubů organizuje tréninky přes skupinový chat, sdílený kalendář a tabulku. Informace se ztrácejí a nikdo pořádně neví, kdo přijde.
+            </p>
           </div>
 
           <div className="tools-replaced-grid">
@@ -117,13 +120,12 @@ export default function Dashboard() {
           </div>
 
           {/* Sekce 2: Oblasti, které pokrývá */}
-          <div className="section-intro" style={{ marginTop: '10px' }}>
+          <div className="section-intro section-intro--spaced">
             <h2>Oblasti, které pokrývá</h2>
             <p>Nemusíte používat všechno najednou. Začněte docházkou a přidávejte, co potřebujete.</p>
           </div>
 
           <div className="areas-grid">
-            
             {/* Blok A: Docházka */}
             <div className="area-box">
               <div className="area-box-header">
@@ -136,15 +138,21 @@ export default function Dashboard() {
               <div className="area-feature-list">
                 <div className="feature-item">
                   <h4>Potvrzení účasti</h4>
-                  <p>Hráči odpovídají Jdu, Nejdu nebo Nevím — jedním kliknutím přímo z upozornění, u více podskupin zvlášť pro každou.</p>
+                  <p>
+                    Hráči odpovídají Jdu, Nejdu nebo Nevím — jedním kliknutím přímo z upozornění, u více podskupin zvlášť pro každou.
+                  </p>
                 </div>
                 <div className="feature-item">
                   <h4>Omluvenky a absence</h4>
-                  <p>Dlouhodobou nepřítomnost zadáte jednou a doplní se ke všem akcím v daném období.</p>
+                  <p>
+                    Dlouhodobou nepřítomnost zadáte jednou a doplní se ke všem akcím v daném období.
+                  </p>
                 </div>
                 <div className="feature-item">
                   <h4>Náhradníci ve frontě</h4>
-                  <p>Při plné kapacitě se tvoří pořadník podle času přihlášení a každý vidí, kolikátý je. Když se místo uvolní, další dostane upozornění.</p>
+                  <p>
+                    Při plné kapacitě se tvoří pořadník podle času přihlášení a každý vidí, kolikátý je. Když se místo uvolní, další dostane upozornění.
+                  </p>
                 </div>
                 <div className="feature-item">
                   <h4>Statistiky účasti</h4>
@@ -165,11 +173,15 @@ export default function Dashboard() {
               <div className="area-feature-list">
                 <div className="feature-item">
                   <h4>Opakované tréninky</h4>
-                  <p>Zadáte jednou a vytvoří se na celou sezónu. Změna se promítne do všech najednou.</p>
+                  <p>
+                    Zadáte jednou a vytvoří se na celou sezónu. Změna se promítne do všech najednou.
+                  </p>
                 </div>
                 <div className="feature-item">
                   <h4>Nominace na zápas</h4>
-                  <p>Vyberete hráče, kteří jedou. Událost uvidí pouze oni a potvrdí účast jedním kliknutím.</p>
+                  <p>
+                    Vyberete hráče, kteří jedou. Událost uvidí pouze oni a potvrdí účast jedním kliknutím.
+                  </p>
                 </div>
                 <div className="feature-item">
                   <h4>Automatické připomínky</h4>
@@ -181,7 +193,6 @@ export default function Dashboard() {
                 </div>
               </div>
             </div>
-
           </div>
 
           {/* Pro koho je aplikace určena? */}
@@ -200,22 +211,20 @@ export default function Dashboard() {
 
           {/* Přihlašovací/uživatelská spodní karta */}
           {!user && (
-            <div className="area-box" style={{ textAlign: 'center', alignItems: 'center', background: '#ebf8ef', borderColor: '#ebf8ef' }}>
-              <h3 style={{ fontSize: '1.4rem', color: 'var(--text-main)', margin: 0 }}>Máte zájem organizovat sportovní aktivity efektivně?</h3>
-              <p style={{ color: 'var(--text-muted)', maxWidth: '600px', margin: 0 }}>Přihlaste se do systému nebo se zaregistrujte a získejte plný přehled nad svými týmy.</p>
-              <div style={{ display: 'flex', gap: '16px', marginTop: '10px' }}>
-                <button 
-                  onClick={() => setIsLoginOpen(true)} 
-                  className="primary-action-btn" 
-                  style={{ width: 'auto', padding: '12px 28px', margin: 0 }}
+            <div className="area-box cta-guest-box">
+              <h3 className="cta-title">Máte zájem organizovat sportovní aktivity efektivně?</h3>
+              <p className="cta-subtitle">
+                Přihlaste se do systému nebo se zaregistrujte a získejte plný přehled nad svými týmy.
+              </p>
+              <div className="cta-actions">
+                <button
+                  type="button"
+                  onClick={() => setIsLoginOpen(true)}
+                  className="primary-action-btn cta-btn"
                 >
                   {t('dashboard.tile4')}
                 </button>
-                <a 
-                  href="/register" 
-                  className="primary-action-btn" 
-                  style={{ width: 'auto', padding: '12px 28px', margin: 0, background: 'transparent', border: '1px solid var(--accent-primary)', color: 'var(--accent-primary)', display: 'inline-block', textDecoration: 'none', fontSize: '1rem'}}
-                >
+                <a href="/register" className="secondary-action-btn cta-btn">
                   {t('dashboard.tile1')}
                 </a>
               </div>
@@ -223,25 +232,32 @@ export default function Dashboard() {
           )}
 
           {user && (
-            <div className="area-box" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="area-box logged-user-box">
               <div>
-                <h3 style={{ fontSize: '1.2rem', color: 'var(--text-main)', margin: '0 0 4px 0' }}>Přihlášený uživatel: {user.displayName || user.email}</h3>
-                <p style={{ color: 'var(--text-muted)', margin: 0 }}>Máte plný přístup ke všem nástrojům pro organizaci sportovních skupin.</p>
+                <h3 className="logged-user-title">
+                  Přihlášený uživatel: {user.displayName || user.email}
+                </h3>
+                <p className="logged-user-subtitle">
+                  Máte plný přístup ke všem nástrojům pro organizaci sportovních skupin.
+                </p>
               </div>
-              <button className="logout-btn-sidebar" onClick={handleLogout} style={{ padding: '10px 20px' }}>
+              <button
+                type="button"
+                className="secondary-action-btn cta-btn"
+                onClick={handleLogout}
+              >
                 {t('dashboard.logout')}
               </button>
             </div>
           )}
-
         </div>
       </main>
 
       {/* Přihlašovací modální okno */}
-      <LoginForm 
-        isOpen={isLoginOpen} 
-        onClose={() => setIsLoginOpen(false)} 
-        onLoginSuccess={handleLoginSuccess} 
+      <LoginForm
+        isOpen={isLoginOpen}
+        onClose={() => setIsLoginOpen(false)}
+        onLoginSuccess={handleLoginSuccess}
       />
     </div>
   );

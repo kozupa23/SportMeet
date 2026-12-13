@@ -39,7 +39,7 @@
   letter-spacing: -0.5px;
 }
 
-/* Střední část lišty (hláška o profilu / chybová hláška / uživatel) */
+/* Střední část lišty (chybová hláška) */
 .navbar-center {
   display: flex;
   align-items: center;
@@ -60,6 +60,39 @@
   gap: 8px;
 }
 
+.navbar-left {
+  display: flex;
+  align-items: center;
+  gap: 128px;
+}
+
+.navbar-nav-items {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.nav-home-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #1B4332;
+  background-color: transparent;
+  border: none;
+  border-radius: 10px;
+  box-shadow: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.nav-home-btn:hover {
+  background-color: #F0FDF4;
+  color: #2D6A4F;
+}
+
 .dashboard-error-banner {
   background-color: #FEF2F2;
   border: 1px solid #FECACA;
@@ -75,20 +108,10 @@
 }
 
 .navbar-user-card {
-  background-color: #f7faf8;
-  padding: 6px 12px;
-  border-radius: 12px;
-  border: 1px solid #E2E8F0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.navbar-user-card {
-  background-color: #f7faf8;
-  padding: 6px 14px;
-  border-radius: 12px;
-  border: 1px solid #E2E8F0;
+  background-color: transparent;
+  padding: 0;
+  border-radius: 0;
+  border: none;
   display: flex;
   align-items: center;
   max-width: 100%;
@@ -96,7 +119,8 @@
 }
 
 .user-info-single {
-  font-size: 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 500;
   color: #1B4332;
   white-space: nowrap;
   overflow: hidden;
@@ -104,6 +128,7 @@
 }
 
 .user-info-single strong {
+  font-weight: 700;
   color: #1B4332;
 }
 
@@ -111,7 +136,7 @@
 .navbar-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 /* 🟢 TLAČÍTKO PŘIHLÁŠENÍ (zde můžete nezávisle upravit výšku/velikost) */
@@ -119,8 +144,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;       /* Upravte padding podle potřeby, aby nebylo tak vysoké */
-  font-size: 0.75rem;      /* Menší velikost textu */
+  padding: 6px 14px;
+  font-size: 0.75rem;
   border-radius: 10px;
   color: #1B4332;
   text-decoration: none;
@@ -185,4 +210,91 @@
     padding-top: 12px;
     padding-bottom: 12px;
   }
+
+  .navbar-left {
+    gap: 24px;
+  }
+}
+
+.group-dropdown {
+  position: relative;
+}
+
+.group-dropdown-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #1B4332;
+  background-color: transparent;
+  border: none;
+  border-radius: 10px;
+  box-shadow: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.group-dropdown-trigger:hover,
+.group-dropdown-trigger.open {
+  background-color: #F0FDF4;
+  color: #2D6A4F;
+}
+
+.group-dropdown-chevron {
+  font-size: 0.7rem;
+  transition: transform 0.2s ease;
+}
+
+.group-dropdown-trigger.open .group-dropdown-chevron {
+  transform: rotate(180deg);
+}
+
+.group-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 195px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background-color: #ffffff;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -2px rgba(0, 0, 0, 0.04);
+  z-index: 200;
+}
+
+.group-dropdown-item {
+  width: 100%;
+  text-align: left;
+  padding: 8px 12px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #1B4332;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.group-dropdown-item:hover {
+  background-color: #eef7f1;
+  color: #2D6A4F;
+  font-weight: 600;
+}
+.group-dropdown-item--danger {
+  color: #DC2626;
+}
+
+.group-dropdown-item--danger:hover:not(:disabled) {
+  background-color: #FEF2F2;
+  color: #B91C1C;
+}
+
+.group-dropdown-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

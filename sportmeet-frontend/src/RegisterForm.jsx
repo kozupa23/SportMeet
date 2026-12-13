@@ -1,8 +1,9 @@
-import {validateRegistration} from './api/validation';
-import {registerUser} from './api/users';
-import {useNavigate} from 'react-router-dom';
-import {useState} from 'react';
-import {useTranslation} from 'react-i18next';
+import { validateRegistration } from './api/validation';
+import { registerUser } from './api/users';
+import { currentUser, logout, login } from './api/auth';
+import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import LoginForm from './LoginForm';
 import Navbar from './Navbar';
 import './RegisterForm.css';
@@ -10,12 +11,13 @@ import './RegisterForm.css';
 export default function RegisterForm() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [user, setUser] = useState(null);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [touched, setTouched] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
-  
+
   // Nový stav pro zobrazení úspěšného okna z obrázku
   const [isRegistered, setIsRegistered] = useState(false);
 
@@ -26,6 +28,30 @@ export default function RegisterForm() {
     password: '',
     confirmPassword: ''
   });
+
+  useEffect(() => {
+    let active = true;
+    currentUser()
+      .then((loggedUser) => {
+        if (active) setUser(loggedUser);
+      })
+      .catch((err) => {
+        if (active) setError(err.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleLogout() {
+    try {
+      await logout();
+      setUser(null);
+      setError('');
+    } catch (err) {
+      setError(err.message);
+    }
+  }
 
   const fieldErrors = validateRegistration(formData);
 
@@ -42,17 +68,21 @@ export default function RegisterForm() {
     if (Object.keys(fieldErrors).length) return;
     setPending(true);
     try {
-        await registerUser({...formData, fullName: formData.display_name});
-        // Po úspěšném uložení do DB přepneme stav na zobrazení potvrzovacího okna
-        setIsRegistered(true);
+      await registerUser({ ...formData, fullName: formData.display_name });
+      // Po úspěšném uložení do DB přepneme stav na zobrazení potvrzovacího okna
+      setIsRegistered(true);
     } catch (error) {
-        setError(error.message);
+      setError(error.message);
     } finally {
-        setPending(false);
+      setPending(false);
     }
   };
 
-  const handleLoginSuccess = async () => {
+  const handleLoginSuccess = async (email, password) => {
+    await login(email, password);
+    const loggedUser = await currentUser();
+    setUser(loggedUser);
+    setError('');
     setIsLoginOpen(false);
     navigate('/');
   };
@@ -60,17 +90,17 @@ export default function RegisterForm() {
   return (
     <div className="dashboard-layout registration-layout" data-testid="register-container">
       {/* Horní lišta */}
-      <Navbar 
-        user={null}
-        error={null}
-        handleLogout={() => {}}
+      <Navbar
+        user={user}
+        error={error}
+        handleLogout={handleLogout}
         onOpenLogin={() => setIsLoginOpen(true)}
       />
 
       {/* Formulářová stránka */}
       <main className="dashboard-main register-main-content">
         <div className="register-card">
-          
+
           {/* PODMÍNKA: Pokud je účet vytvořen, zobrazí se design z obrázku */}
           {isRegistered ? (
             <div className="success-screen" style={{ textAlign: 'center', padding: '10px 0' }}>
@@ -98,9 +128,9 @@ export default function RegisterForm() {
               </p>
 
               {/* Tlačítko pro přechod na přihlášení (otevře modální okno) */}
-              <button 
-                type="button" 
-                className="submit-btn" 
+              <button
+                type="button"
+                className="submit-btn"
                 onClick={() => setIsLoginOpen(true)}
                 style={{ marginBottom: '20px' }}
               >
@@ -113,9 +143,9 @@ export default function RegisterForm() {
 
               {/* Tlačítko pro zavření / návrat zpět */}
               <div style={{ marginTop: '20px' }}>
-                <button 
-                  type="button" 
-                  onClick={() => navigate('/')} 
+                <button
+                  type="button"
+                  onClick={() => navigate('/')}
                   style={{ background: 'none', border: 'none', color: '#64748B', cursor: 'pointer', fontSize: '0.9rem', textDecoration: 'underline' }}
                 >
                   Zavřít okno
@@ -138,7 +168,7 @@ export default function RegisterForm() {
                     name="login"
                     placeholder={t('register.loginPlaceholder')}
                     value={formData.login}
-                    onBlur={() => setTouched(previous => ({...previous, login: true}))}
+                    onBlur={() => setTouched(previous => ({ ...previous, login: true }))}
                     aria-invalid={Boolean(touched.login && fieldErrors.login)}
                     aria-describedby="login-error"
                     onChange={handleChange}
@@ -157,7 +187,7 @@ export default function RegisterForm() {
                     name="display_name"
                     placeholder={t('register.displayNamePlaceholder')}
                     value={formData.display_name}
-                    onBlur={() => setTouched(previous => ({...previous, display_name: true}))}
+                    onBlur={() => setTouched(previous => ({ ...previous, display_name: true }))}
                     aria-invalid={Boolean(touched.display_name && fieldErrors.display_name)}
                     aria-describedby="display_name-error"
                     onChange={handleChange}
@@ -176,7 +206,7 @@ export default function RegisterForm() {
                     name="email"
                     placeholder={t('register.emailPlaceholder')}
                     value={formData.email}
-                    onBlur={() => setTouched(previous => ({...previous, email: true}))}
+                    onBlur={() => setTouched(previous => ({ ...previous, email: true }))}
                     aria-invalid={Boolean(touched.email && fieldErrors.email)}
                     aria-describedby="email-error"
                     onChange={handleChange}
@@ -196,7 +226,7 @@ export default function RegisterForm() {
                       name="password"
                       placeholder={t('common.passwordPlaceholder')}
                       value={formData.password}
-                      onBlur={() => setTouched(previous => ({...previous, password: true}))}
+                      onBlur={() => setTouched(previous => ({ ...previous, password: true }))}
                       aria-invalid={Boolean(touched.password && fieldErrors.password)}
                       aria-describedby="password-error"
                       onChange={handleChange}
@@ -215,7 +245,7 @@ export default function RegisterForm() {
                       name="confirmPassword"
                       placeholder={t('common.passwordPlaceholder')}
                       value={formData.confirmPassword}
-                      onBlur={() => setTouched(previous => ({...previous, confirmPassword: true}))}
+                      onBlur={() => setTouched(previous => ({ ...previous, confirmPassword: true }))}
                       aria-invalid={Boolean(touched.confirmPassword && fieldErrors.confirmPassword)}
                       aria-describedby="confirmPassword-error"
                       onChange={handleChange}
@@ -229,14 +259,14 @@ export default function RegisterForm() {
 
                 <p className="password-help">{t('register.passwordHelp')}</p>
                 <label>
-                  <input 
-                    type="checkbox" 
+                  <input
+                    type="checkbox"
                     checked={showPassword}
                     onChange={e => setShowPassword(e.target.checked)}
                   />
                   {t('register.showPasswords')}
                 </label>
-                
+
                 <button disabled={pending} type="submit" className="submit-btn" data-testid="submit-btn">
                   {t('register.submitBtn')}
                 </button>
@@ -244,9 +274,9 @@ export default function RegisterForm() {
 
               <div className="login-link">
                 <span>{t('register.hasUser')}</span>
-                <button 
+                <button
                   type="button"
-                  onClick={() => setIsLoginOpen(true)} 
+                  onClick={() => setIsLoginOpen(true)}
                   data-testid="link-login"
                 >
                   {t('register.loginLink')}
@@ -259,10 +289,10 @@ export default function RegisterForm() {
       </main>
 
       {/* Přihlašovací modální okno */}
-      <LoginForm 
-        isOpen={isLoginOpen} 
-        onClose={() => setIsLoginOpen(false)} 
-        onLoginSuccess={handleLoginSuccess} 
+      <LoginForm
+        isOpen={isLoginOpen}
+        onClose={() => setIsLoginOpen(false)}
+        onLoginSuccess={handleLoginSuccess}
       />
     </div>
   );
