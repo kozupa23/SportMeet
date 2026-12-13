@@ -52,6 +52,61 @@ paths:
         '204': { description: Authenticated; session cookie established; no body }
         '401': { description: Invalid credentials; no response body guaranteed }
         '403': { description: Invalid or missing CSRF token }
+  /api/v1/auth/password-reset-requests:
+    post:
+      tags: [ Authentication ]
+      summary: Request an email-based password recovery link
+      description: |
+        Does not disclose whether an eligible ACTIVE account exists.
+        The email is sent after the credential transaction commits.
+      security: [ ]
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ email ]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+      responses:
+        '202': { description: Accepted, whether or not an eligible account exists }
+        '400': { description: Invalid request structure or email address }
+        '403': { description: Invalid or missing CSRF token }
+        '429':
+          description: Request IP limit reached
+          headers:
+            Retry-After:
+              schema: { type: string }
+  /api/v1/auth/password-reset:
+    post:
+      tags: [ Authentication ]
+      summary: Reset password with a one-time email credential
+      security: [ ]
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ token, newPassword, confirmation ]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+                newPassword: { type: string, format: password, writeOnly: true }
+                confirmation: { type: string, format: password, writeOnly: true }
+      responses:
+        '204': { description: Password reset completed; no login session created }
+        '400': { description: Invalid request, password or one-time credential }
+        '403': { description: Invalid or missing CSRF token }
+        '429':
+          description: Completion IP limit reached
+          headers:
+            Retry-After:
+              schema: { type: string }
   /api/v1/auth/logout:
     post:
       tags: [Authentication]

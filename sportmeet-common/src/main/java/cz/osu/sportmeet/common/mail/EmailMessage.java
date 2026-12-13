@@ -48,6 +48,18 @@ public record EmailMessage(String recipient, String subject, String body)
     }
 
     /**
+     * Omits recipient and content from accidental log rendering.
+     * Message bodies may contain one-time recovery secrets.
+     *
+     * @return redacted description
+     */
+    @Override
+    public String toString()
+    {
+        return "EmailMessage[recipient=<redacted>, subject=<redacted>, body=<redacted>]";
+    }
+
+    /**
      * Validates an SMTP address for use in a header. This is intentionally a bounded safety
      * check rather than a complete RFC email-address grammar.
      *

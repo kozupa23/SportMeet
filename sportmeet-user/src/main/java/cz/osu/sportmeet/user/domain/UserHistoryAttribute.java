@@ -15,5 +15,6 @@ public enum UserHistoryAttribute
     DISPLAY_NAME,
     EMAIL,
     PASSWORD,
+    PASSWORD_RESET,
     STATE
 }

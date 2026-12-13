@@ -47,12 +47,23 @@ public final class UserValidator
                 login.length() >= 2 && login.length() <= 80,
                 "Login must have between 2 and 80 characters.");
 
-        InvalidInputException.check(
-                password.length() >= 8 &&
-                        password.getBytes(StandardCharsets.UTF_8).length <= 72,
-                "Password must have at least 8 characters and at most 72 UTF-8 bytes.");
+        validatePassword(password);
 
         return new CreateUserInput(login, displayName, email, password);
+    }
+
+    /**
+     * Applies the same password policy to registration and password recovery.
+     *
+     * @param password submitted plaintext password
+     * @throws InvalidInputException if the password does not meet the policy
+     */
+    public void validatePassword(String password)
+    {
+        Preconditions.checkNotNull(password, "password must not be null");
+        InvalidInputException.check(password.length() >= 8
+                        && password.getBytes(StandardCharsets.UTF_8).length <= 72,
+                "Password must have at least 8 characters and at most 72 UTF-8 bytes.");
     }
 
     /**
