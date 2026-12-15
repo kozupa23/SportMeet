@@ -1,45 +1,52 @@
-# SportMeet GUI tests (clean, isolated Playwright)
+# SportMeet GUI tests – current React (PR #25)
 
-The current React frontend runs at `/register` and `/login` on port 5173.
-The legacy test in PR #6 targeted an old login page on port 8080 and is not reused.
+These are **isolated GUI tests with mocked API responses**. They exercise HTML
+validation, the registration confirmation screen, the login modal, and error
+rendering in the real Chromium browser. They **do not create database rows** and
+must not be used as evidence of database integrity.
 
-## Requirements
-- Node.js 22+ and npm
-- Windows PowerShell or PowerShell 7
-- Stop `npm run dev` before a fresh reinstall to avoid `EPERM` on native Vite/Rolldown libraries.
+## Current React behavior
 
-## Installation and first run (from SportMeet root)
+- `/register` displays the registration form. After mocked HTTP 201 the same
+  route displays `Účet byl vytvořen`, followed by a button opening the login modal.
+- Login is a modal on the home page (`/`), **not** a standalone `/login` form.
+- A successful mocked login closes the modal and displays a user card on the
+  dashboard. The initial `GET /users/me` returns HTTP 401 until login succeeds.
+
+## Run locally
+
+From the SportMeet repository root:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\gui-tests\Start-GuiTests.ps1 -Fresh
+powershell -NoProfile -ExecutionPolicy Bypass -File .\gui-tests\Start-GuiTests.ps1
 ```
 
-The script installs packages into `sportmeet-frontend/node_modules` and the dedicated
-`gui-tests/node_modules`, not the root `node_modules`. It downloads Chromium once.
-It automatically starts and stops Vite via Playwright `webServer`.
-
-## Repeatability check
+For repeatability:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\gui-tests\Start-GuiTests.ps1 -Repeat
 ```
 
-Expect 10 passed first, then 30 passed after `--repeat-each=3`.
-Mock API responses guarantee no real user creation and no PostgreSQL writes.
-Each test uses a new browser context, and there is no shared application state.
+Expected: 7 registration scenarios + 3 login scenarios = **10 tests**.
+Playwright auto-starts Vite on port 5173. Stop any existing Vite server on this
+port to ensure tests are run against the intended source.
 
 ## Structure
-- `pages`: Page Object Model, selectors and form operations
-- `fixtures`: API response mocks, isolated context, test input data
-- `specs`: seven registration and three login GUI scenarios
-- `playwright.config.js`: Chromium and auto-start Vite; tests limited to specs/
-- `Start-GuiTests.ps1`: one entry point; no external npx cache fallback
 
-## Scope and team integration
-This suite does NOT replace KAN-128..KAN-136 backend/API/PostgreSQL tests.
-It leaves SportMeet React components, the root Playwright configuration, and
-PR #6 alone. It doesn't load the prior attempts under tests/e2e.
+- `pages/` – Page Object Model; central selectors
+- `specs/` – seven registration and three login GUI scenarios
+- `fixtures/` – isolated, mocked responses and test values
+- `playwright.config.js` – Chromium and Vite
+- `Start-GuiTests.ps1` – safe local runner
 
-Do not commit the earlier broken `playwright.gui.config.ts`, `tests/e2e`, or
-`tests/pages` / `tests/fixtures` generated in earlier attempts. Back them up
-before cleaning your working tree; verify `git status` carefully.
+## Scope and known frontend behavior to review
+
+The registration screen's `handleLoginSuccess` callback currently closes the
+login modal and navigates to `/` **without invoking the authentication API**.
+This may prevent a user from truly signing in directly after registration.
+Do not change the team's React source as part of this test-only PR. Verify and
+report this behavior in a later real end-to-end user journey.
+
+The full real-app scenario (register -> authenticate -> view account) belongs
+in a separate Playwright E2E PR. REST/database integrity checks remain in
+Java integration tests and, where useful, Postman collections.

@@ -1,4 +1,5 @@
-// Page Object Model: selectors live here, not in every test.
+// KAN-128 / PR #25: Page Object for the current SportMeet registration screen.
+// Keep selectors here so tests describe user-visible behavior.
 export class RegisterPage {
   constructor(page) {
     this.page = page;
@@ -11,6 +12,11 @@ export class RegisterPage {
     this.submitButton = page.getByTestId('submit-btn');
     this.showPasswords = page.getByRole('checkbox', { name: 'Zobrazit hesla' });
     this.apiError = page.locator('.register-card > p[role="alert"]');
+
+    // Current frontend shows a confirmation screen; it does not navigate to /login.
+    this.successScreen = page.locator('.register-card .success-screen');
+    this.successHeading = this.successScreen.getByRole('heading', { name: 'Účet byl vytvořen' });
+    this.openLoginAfterSuccess = this.successScreen.getByRole('button', { name: 'Přejít na přihlášení' });
   }
 
   async goto() { await this.page.goto('/register'); }
