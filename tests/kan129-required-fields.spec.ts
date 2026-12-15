@@ -49,6 +49,7 @@ async function expectNoRegistration(page: Page, requests: string[]): Promise<voi
 }
 
 test.describe('KAN-129: required registration fields (real frontend, no mocks)', () => {
+    test.skip(!!process.env.CI, 'Local E2E only: requires running frontend and backend.');
   test.beforeEach(async ({ page }) => {
     await page.goto(`${frontendUrl}/register`);
     await expect(page.getByTestId('register-form')).toBeVisible();
