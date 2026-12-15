@@ -15,15 +15,35 @@ if (!(Test-Path -LiteralPath (Join-Path $root 'sportmeet-frontend/vite.config.e2
 if (!(Test-Path -LiteralPath (Join-Path $guiDir 'node_modules/playwright/cli.js'))) {
     throw 'Playwright is missing. Run Start-GuiTests.ps1 once to install it.'
 }
-if (!(Get-NetTCPConnection -LocalPort 18080 -State Listen -ErrorAction SilentlyContinue)) {
-    throw 'Backend is not listening on port 18080.'
+
+# Single source of truth for API_PORT/DB_NAME: process environment variables
+# (same names the Spring Boot backend reads: SERVER_PORT, DB_NAME) take
+# priority over the defaults in e2e.properties, also read by vite.config.e2e.js
+# and playwright.e2e.config.js. Start the backend with these env vars set in
+# the same shell to have everything match automatically.
+$propsPath = Join-Path $guiDir 'e2e.properties'
+if (!(Test-Path -LiteralPath $propsPath)) {
+    throw 'Missing gui-tests/e2e.properties.'
+}
+$props = @{}
+foreach ($line in Get-Content -LiteralPath $propsPath) {
+    $trimmed = $line.Trim()
+    if (!$trimmed -or $trimmed.StartsWith('#')) { continue }
+    $key, $value = $trimmed -split '=', 2
+    $props[$key.Trim()] = $value.Trim()
+}
+$apiPort = if ($env:SERVER_PORT) { $env:SERVER_PORT } else { $props['API_PORT'] }
+$dbName = if ($env:DB_NAME) { $env:DB_NAME } else { $props['DB_NAME'] }
+
+if (!(Get-NetTCPConnection -LocalPort $apiPort -State Listen -ErrorAction SilentlyContinue)) {
+    throw "Backend is not listening on port $apiPort."
 }
 
 Write-Host 'KAN-128 runs against the real backend and creates a test user.' -ForegroundColor Cyan
-Write-Host 'Make sure port 18080 uses ONLY the dedicated test database sportmeet_test_kan135.' -ForegroundColor Yellow
+Write-Host "Make sure port $apiPort uses ONLY the dedicated test database $dbName." -ForegroundColor Yellow
 Write-Host 'Test accounts are NOT removed automatically (no direct SQL in Playwright).' -ForegroundColor Yellow
-$confirm = Read-Host 'Enter sportmeet_test_kan135 to acknowledge the test database'
-if ($confirm -ne 'sportmeet_test_kan135') {
+$confirm = Read-Host "Enter $dbName to acknowledge the test database"
+if ($confirm -ne $dbName) {
     throw 'Test database not confirmed. No test was run.'
 }
 

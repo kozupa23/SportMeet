@@ -8,8 +8,13 @@ The Java integration suite owns database assertions and transaction behavior.
 
 Local prerequisites:
 1. Switch to test/KAN-128-react-rest-e2e.
-2. Start the Spring Boot backend on port 18080 with the disposable
-   PostgreSQL database 'sportmeet_test_kan135' (NOT a development/production DB).
+2. Start the Spring Boot backend with its own SERVER_PORT and DB_NAME
+   environment variables (NOT a development/production DB), e.g.:
+     $env:SERVER_PORT=8080; $env:DB_NAME='sportmeet_test_kan135'; mvn spring-boot:run
+   gui-tests/e2e-env.js reads these same SERVER_PORT/DB_NAME env vars for the
+   port check, Vite proxy and test confirmation, so run step 3 in the SAME
+   shell/session as the backend. If SERVER_PORT/DB_NAME are not set, the
+   defaults in gui-tests/e2e.properties (8080 / sportmeet_test_kan135) apply.
 3. Run in the SportMeet repository root:
    powershell -NoProfile -ExecutionPolicy Bypass -File .\gui-tests\Start-KAN128-E2E.ps1
 4. Confirm the test database name when prompted.
