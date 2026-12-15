@@ -4,28 +4,35 @@
 
 ## Přehled endpointů
 
-| Metoda | Cesta | Modul | Přihlášení | CSRF | Úspěch |
-|---|---|---|---|---|---|
-| GET | `/api/v1/auth/csrf` | app | ne | ne | 200 JSON |
-| POST | `/api/v1/auth/login` | app / Spring Security | ne | **ano** | 204 bez těla |
-| POST | `/api/v1/auth/logout` | app / Spring Security | ano* | **ano** | 204 bez těla |
-| GET | `/api/v1/auth/session` | app | ano | ne | 200 JSON |
-| POST | `/api/v1/users` | user | ne | **výjimka** | 201 JSON + Location |
-| GET | `/api/v1/users/me` | user | ano | ne | 200 JSON |
-| PATCH | `/api/v1/users/me` | user | ano | **ano** | 200 JSON |
-| GET | `/api/v1/users/me/history` | user | ano | ne | 200 JSON |
-| POST | `/api/v1/groups` | group | ano | **ano** | 201 JSON + Location |
+| Metoda | Cesta                                  | Modul                 | Přihlášení | CSRF        | Úspěch              |
+|--------|----------------------------------------|-----------------------|------------|-------------|---------------------|
+| GET    | `/api/v1/auth/csrf`                    | app                   | ne         | ne          | 200 JSON            |
+| POST   | `/api/v1/auth/password-reset-requests` | app/user              | ne         | **ano**     | 202 bez těla        |
+| POST   | `/api/v1/auth/password-reset`          | app/user              | ne         | **ano**     | 204 bez těla        |
+| POST   | `/api/v1/auth/login`                   | app / Spring Security | ne         | **ano**     | 204 bez těla        |
+| POST   | `/api/v1/auth/logout`                  | app / Spring Security | ano*       | **ano**     | 204 bez těla        |
+| GET    | `/api/v1/auth/session`                 | app                   | ano        | ne          | 200 JSON            |
+| POST   | `/api/v1/users`                        | user                  | ne         | **výjimka** | 201 JSON + Location |
+| GET    | `/api/v1/users/me`                     | user                  | ano        | ne          | 200 JSON            |
+| PATCH  | `/api/v1/users/me`                     | user                  | ano        | **ano**     | 200 JSON            |
+| GET    | `/api/v1/users/me/history`             | user                  | ano        | ne          | 200 JSON            |
+| POST   | `/api/v1/groups`                       | group                 | ano        | **ano**     | 201 JSON + Location |
+| GET    | `/api/v1/groups/{id}`                  | group                 | ano        | ne          | 200 JSON            |
+| PATCH  | `/api/v1/groups/{id}`                  | group                 | ano        | **ano**     | 200 JSON            |
+| POST   | `/api/v1/groups/{id}/members`          | group                 | ano        | **ano**     | 201 JSON            |
+| DELETE | `/api/v1/groups/{id}/members/{userId}` | group                 | ano        | **ano**     | 200 JSON            |
+| GET    | `/api/v1/users/me/groups`              | group                 | ano        | ne          | 200 JSON            |
 
 *Odhlášení je bezpečnostní operace nad aktuální session; jeho přesná odezva bez platného přihlášení závisí na zpracování Spring Security a není samostatně deklarována controllerem. Pro FE doporučujeme volat ho z přihlášeného stavu.*
 
 ## Společné konvence
 
 - **Autentizace:** session cookie `SESSION` (Spring Session JDBC). Prohlížeč musí zachovat cookie mezi požadavky. Na frontendu typicky `fetch(url, { credentials: 'include' })`; při jiné origin konfiguraci je nutné správně nastavit CORS a cookie policy. Backend sám teď CORS explicitně nenastavuje.
-- **CSRF:** načíst `GET /api/v1/auth/csrf`, převzít `headerName` a `token` a připojit je jako HTTP header při přihlášení, odhlášení, aktualizaci profilu a založení skupiny. Registrace `POST /api/v1/users` je aktuálně z CSRF vyňata. Token se může změnit po přihlášení/odhlášení; pak ho znovu načíst.
+- **CSRF:** načíst `GET /api/v1/auth/csrf`, převzít `headerName` a `token` a připojit je jako HTTP header při přihlášení, odhlášení, aktualizaci profilu, založení a úpravě skupiny, přidání člena a odebrání člena. Registrace `POST /api/v1/users` je aktuálně z CSRF vyňata. Token se může změnit po přihlášení/odhlášení; pak ho znovu načíst.
 - **Content-Type:** běžné JSON requesty `application/json`. **Přihlášení je výjimka**: `application/x-www-form-urlencoded`, parametry `login` a `password`.
 - **Časy:** JSON datumy jsou serializované `OffsetDateTime`, tedy ISO-8601 s offsetem, např. `2026-11-23T19:30:00Z`. `updatedAt` může být `null`.
-- **Chybové odpovědi:** validační/konfliktní chyby z `sportmeet-user` a validační/autorizační chyby z `sportmeet-group` mají formát Spring `ProblemDetail` (typicky `type`, `title`, `status`, `detail`, případně `instance`). Bezpečnostní `401/403` a neúspěšné přihlášení mohou mít **prázdné tělo**. FE nesmí automaticky předpokládat JSON u všech chyb.
-- **Nedokumentované endpointy:** například reset hesla, rate limiting, ověření e-mailu a obecné `GET /api/v1/users/{id}` v tomto ZIPu **nejsou implementované**. Stejně tak nejsou implementované výpis, detail, úprava a zrušení skupiny ani správa členů (`GET /api/v1/groups`, `GET /api/v1/groups/{id}` apod.). `Location` hlavičky registrace a založení skupiny sice na `/api/v1/users/{id}` a `/api/v1/groups/{id}` odkazují, ale neimplikují existenci GET endpointů.
+- **Chybové odpovědi:** validační/konfliktní chyby z `sportmeet-user` a validační, autorizační, „nenalezeno“ a konfliktní chyby z `sportmeet-group` mají formát Spring `ProblemDetail` (typicky `type`, `title`, `status`, `detail`, případně `instance`). Bezpečnostní `401/403` a neúspěšné přihlášení mohou mít **prázdné tělo**. FE nesmí automaticky předpokládat JSON u všech chyb.
+- **Nedokumentované endpointy:** například ověření e-mailu a obecné `GET /api/v1/users/{id}` **nejsou implementované**. Stejně tak nejsou implementované výpis a zrušení skupiny, změna role ani zobrazení historie skupiny (`GET /api/v1/groups`, `DELETE /api/v1/groups/{id}` apod.). `Location` hlavička registrace sice na `/api/v1/users/{id}` odkazuje, ale neimplikuje existenci GET endpointu.
 
 ## 1. Získání CSRF tokenu
 
@@ -41,6 +48,56 @@
 ```
 
 `headerName` je součást kontraktu; nepředpokládejte pevný název hlavičky v klientovi. Hodnota tokenu je proměnlivá. Běžný test: `GET` vrátí neprázdné obě položky; mutační volání bez hlavičky selže s `403`.
+
+## Obnova zapomenutého hesla (US-03-06)
+
+Obnova hesla **nevyžaduje přihlášení**, obě operace však vyžadují CSRF token z `GET /api/v1/auth/csrf`. Ověření oprávnění probíhá
+pomocí jednorázového odkazu odeslaného na **aktuálně uloženou e-mailovou adresu uživatele**. Registrace bez ověření e-mailu zůstává
+beze změny; riziko chybně zadané nebo cizí e-mailové adresy je nutné přijmout jako známé bezpečnostní omezení.
+
+**POST `/api/v1/auth/password-reset-requests`** – zahájení
+
+```json
+{ "email": "runner@example.com" }
+```
+
+- **202 Accepted** pro existující, neexistující i nezpůsobilý účet; stejná prázdná odpověď také po dosažení limitu dané e-mailové
+  adresy.
+- **429 Too Many Requests** s `Retry-After` při překročení limitu IP adresy.
+- **400 Bad Request** pro chybně strukturovaný nebo neplatný vstup; **403** bez platného CSRF.
+- Pro `ACTIVE` účet se vydá 256bitový náhodný jednorázový token s konfigurovatelnou expirací, standardně 30 minut. Jeho hash se
+  uloží do PostgreSQL a po commitu se asynchronně odešle e-mail. Nová žádost odvolá předchozí nepoužité tokeny daného účtu.
+- Limity jedné instance aplikace: 10 žádostí/IP/hodina, 3 žádosti/normalizovaný e-mail/hodina. U více instancí je nutné zavést
+  sdílený rate limiter.
+
+**POST `/api/v1/auth/password-reset`** – dokončení
+
+```json
+{
+  "token": "jednorazovy-token-z-emailu",
+  "newPassword": "NewSafePassword-456!",
+  "confirmation": "NewSafePassword-456!"
+}
+```
+
+- **204 No Content** při úspěchu; uživatel není automaticky přihlášen.
+- **400 Bad Request** při neplatném, použitém, expirovaném tokenu, neplatném hesle či rozdílném potvrzení. Chyba neobsahuje
+  tajemství.
+- **429 Too Many Requests** s `Retry-After` po překročení limitu 10 pokusů/IP/5 minut; **403** bez CSRF.
+- Heslo používá stejná pravidla jako registrace (8 znaků až 72 UTF-8 bajtů), nesmí být shodné s původním.
+- V jedné transakci se uloží nový BCrypt hash, spotřebují/odvolají tokeny a vznikne jeden záznam `PASSWORD_RESET` bez hesel nebo
+  tokenů.
+- Všechny staré sessions jsou zneplatněny pomocí serverově ověřované revize přihlašovacích údajů; Spring Session JDBC následně
+  provede jejich fyzické odstranění, je-li dostupné.
+- Reset je dostupný jen pro `ACTIVE` účet, jeho stav nikdy nemění.
+
+**Bezpečnost resetovacího odkazu:** Frontend musí převzít token z URL a odstranit jej z adresního řádku (např.
+`history.replaceState`) ještě před načítáním externích zdrojů. Stránka nesmí posílat token do analytiky, referreru ani logů, nesmí
+jej ukládat do `localStorage` a má používat `Referrer-Policy: no-referrer` a `Cache-Control: no-store`. Produkční
+`PASSWORD_RESET_URL` musí být HTTPS a nesmí být odvozena z HTTP hlaviček.
+
+**Provozní omezení:** SMTP doručování je nyní best-effort asynchronní po commitu, nikoli garantované; při výpadku infrastruktury
+může být token vydán, ale e-mail nedoručen. Garantované opakování by vyžadovalo outbox.
 
 ## 2. Přihlášení
 
@@ -195,12 +252,12 @@ Lze poslat i obě pole zároveň. Vynechaná pole zůstávají beze změny. Těl
 
 **POST** `/api/v1/groups` · vyžaduje přihlášení a CSRF · JSON.
 
-Přihlášený uživatel se stává jediným aktivním vlastníkem (`OWNER`) nové skupiny. Skupina i členství vlastníka se ukládají v jedné transakci. Vlastník se nikdy neposílá v těle: získá se z autentizovaného principala.
+Přihlášený uživatel se stává jediným aktivním vlastníkem (`OWNER`) nové skupiny. Skupina, členství vlastníka i jeho záznam v historii skupiny se ukládají v jedné transakci. Vlastník se nikdy neposílá v těle: získá se z autentizovaného principala.
 
 | Pole | Typ | Povinné | API validace / aplikační pravidlo |
 |---|---|---|---|
-| `name` | string | ano | neprázdné; po `strip()` délka **1–100** znaků |
-| `description` | string | ne | po `strip()` max **2000** znaků; `null` nebo text z bílých znaků se uloží jako `null` |
+| `name` | string | ano | neprázdné; po `strip()` bez řídicích znaků, aspoň jeden viditelný znak, max **100** znaků |
+| `description` | string | ne | po `strip()` max **2000** znaků; řídicí znaky kromě konců řádků a tabulátorů se odmítají; `null` nebo text bez viditelného znaku se uloží jako `null` |
 | `visibility` | string | ne | `PUBLIC` nebo `PRIVATE`; při vynechání nebo `null` se použije `PRIVATE` |
 
 ```json
@@ -222,14 +279,14 @@ Přihlášený uživatel se stává jediným aktivním vlastníkem (`OWNER`) nov
 }
 ```
 
-`name` a `description` se vrací normalizované (ořezané). Odpověď neobsahuje interní příznak platnosti, auditní údaje ani členy skupiny. Názvy skupin nejsou unikátní. Neznámá pole v těle se ignorují. `Location` odkazuje na `GET /api/v1/groups/{id}`, který zatím neexistuje.
+`name` a `description` se vrací normalizované (ořezané). Odpověď neobsahuje interní příznak platnosti, auditní údaje ani členy skupiny. Názvy skupin nejsou unikátní. Neznámá pole v těle (např. `ownerId` nebo překlep `visiblity`) se odmítají `400`, aby klient nepředpokládal, že se použila. `Location` odkazuje na detail skupiny `GET /api/v1/groups/{id}` (sekce 10).
 
 Význam `visibility`: `PUBLIC` – skupinu lze najít a kdokoli o členství může požádat; `PRIVATE` – skupina je viditelná jen členům, do skupiny se vstupuje pozváním.
 
 | Stav | Příčina | Tělo |
 |---|---|---|
-| **400** | chybějící/prázdný `name`, neplatný JSON, neznámá hodnota `visibility` | `ProblemDetail`, `title` = `Invalid group data`, `detail` = `Group data failed validation.` |
-| **400** | název delší než 100 znaků nebo popis delší než 2000 znaků | `ProblemDetail`, `title` = `Invalid group data`, `detail` s porušeným pravidlem |
+| **400** | chybějící/prázdný `name`, neplatný JSON, neznámé pole, neznámá hodnota `visibility` | `ProblemDetail`, `title` = `Invalid group data`, `detail` = `Group data failed validation.` |
+| **400** | řídicí znaky, název bez viditelného znaku, název delší než 100 znaků nebo popis delší než 2000 znaků | `ProblemDetail`, `title` = `Invalid group data`, `detail` s porušeným pravidlem |
 | **401** | uživatel není přihlášen | bez těla |
 | **403** | chybějící nebo neplatný CSRF token | bez `ProblemDetail`; tělo generuje Spring Security / Spring Boot |
 | **403** | uživatel je přihlášen, ale jeho účet už není `ACTIVE` (např. byl zablokován po přihlášení) | `ProblemDetail`, `title` = `User account not active` |
@@ -239,14 +296,281 @@ Význam `visibility`: `PUBLIC` – skupinu lze najít a kdokoli o členství mů
   "type": "about:blank",
   "title": "Invalid group data",
   "status": 400,
-  "detail": "Group name must have between 1 and 100 characters.",
+  "detail": "Group name must have at most 100 characters.",
   "instance": "/api/v1/groups"
 }
 ```
 
 Chybové odpovědi nikdy nevracejí vložené hodnoty ani stack trace. Pořadí kontrol: nejdříve se ověří přihlášení a CSRF, poté Bean Validation (`name`), potom aktivní stav účtu a nakonec obchodní validace délek; uživatel s neaktivním účtem tedy dostane `403`, aniž by se dozvěděl cokoli o platnosti zbylých údajů.
 
-Role členů (`OWNER`, `SECONDARY_OWNER`, `MEMBER`) a stavy členství (`ACTIVE`, `ENDED`) jsou součástí datového modelu, ale zatím se přes REST API nevystavují.
+Role členů (`OWNER`, `SECONDARY_OWNER`, `MEMBER`) vrací detail skupiny (sekce 10). Stavy členství (`ACTIVE`, `ENDED`) se přes REST API nevystavují; detail obsahuje jen aktuální členy.
+
+## 10. Detail sportovní skupiny
+
+**GET** `/api/v1/groups/{id}` · vyžaduje přihlášení · bez request body.
+
+| Path parametr | Typ | Popis |
+|---|---|---|
+| `id` | integer (int64) | ID skupiny; nečíselná hodnota vrací `400` |
+
+Rozsah odpovědi závisí na členství přihlášeného uživatele, ne na viditelnosti skupiny:
+
+| Kdo se ptá | Odpověď |
+|---|---|
+| aktuální člen (jakákoli role, veřejná i soukromá skupina) | `200`, celý detail včetně `myRole` a `members` |
+| nečlen veřejné skupiny | `200`, jen základní údaje; `myRole` a `members` jsou `null` |
+| nečlen soukromé skupiny, bývalý člen soukromé skupiny | `404` |
+| kdokoli u zneplatněné nebo neexistující skupiny | `404` |
+
+**200 OK** (aktuální člen):
+
+```json
+{
+  "id": 1,
+  "name": "Florbal Ostrava – Poruba",
+  "description": "Pravidelné tréninky každé úterý",
+  "visibility": "PRIVATE",
+  "version": 0,
+  "myRole": "OWNER",
+  "members": [
+    { "userId": 42, "displayName": "Sportovec", "role": "OWNER" },
+    { "userId": 57, "displayName": "Jana", "role": "SECONDARY_OWNER" },
+    { "userId": 63, "displayName": "Petr", "role": "MEMBER" }
+  ]
+}
+```
+
+**200 OK** (nečlen veřejné skupiny):
+
+```json
+{
+  "id": 2,
+  "name": "Běh Ostrava",
+  "description": null,
+  "visibility": "PUBLIC",
+  "version": 3,
+  "myRole": null,
+  "members": null
+}
+```
+
+`version` je aktuální verze skupiny. Klient ji posílá zpět při úpravě (sekce 11), aby nepřepsal změnu, kterou mezitím uložil někdo jiný. `members` obsahuje jen aktuální členy (stav `ACTIVE`, technicky platné členství), seřazené podle role (`OWNER`, `SECONDARY_OWNER`, `MEMBER`), pak podle `displayName` (česká abeceda) a nakonec podle `userId`. Členové se neidentifikují loginem ani e-mailem. `myRole` slouží jen pro UI (např. zobrazení tlačítek); každou operaci server znovu autorizuje.
+
+| Stav | Příčina | Tělo |
+|---|---|---|
+| **400** | `id` není číslo | `ProblemDetail`, `title` = `Invalid group request`, `detail` = `Group identifier must be a number.` |
+| **401** | uživatel není přihlášen | bez těla |
+| **403** | účet přihlášeného uživatele už není `ACTIVE` | `ProblemDetail`, `title` = `User account not active` |
+| **404** | skupina neexistuje, je zneplatněná, nebo je soukromá a uživatel není jejím aktuálním členem | `ProblemDetail`, `title` = `Group not found`, `detail` = `Group not found.` |
+
+Všechny důvody `404` mají záměrně stejnou odpověď, aby nečlen nezjistil, že soukromá skupina existuje.
+
+## 11. Úprava sportovní skupiny
+
+**PATCH** `/api/v1/groups/{id}` · vyžaduje přihlášení a CSRF · JSON.
+
+Mění název, popis a viditelnost skupiny. Smí jen aktuální vlastník (`OWNER`). Každá skutečně změněná vlastnost se zapíše do historie skupiny (`T_GROUP_HISTORY`) ve stejné transakci jako změna. Historie se zatím přes REST API nevystavuje.
+
+| Path parametr | Typ | Popis |
+|---|---|---|
+| `id` | integer (int64) | ID skupiny; nečíselná hodnota vrací `400` |
+
+| Pole | Typ | Povinné | Pravidla |
+|---|---|---|---|
+| `name` | string | ne | je-li uvedeno nenulové, platí stejná pravidla jako při založení: po `strip()` bez řídicích znaků, aspoň jeden viditelný znak, max **100** znaků |
+| `description` | string | ne | je-li uveden nenulový, nahradí současný popis; pravidla jako při založení; `""` nebo text bez viditelného znaku popis odstraní (uloží se `null`) |
+| `visibility` | string | ne | `PUBLIC` nebo `PRIVATE` |
+| `version` | integer (int64) | **ano** | `version` z detailu skupiny (sekce 10), ze kterého klient vychází |
+
+```json
+{
+  "name": "Florbal Ostrava",
+  "description": "",
+  "visibility": "PUBLIC",
+  "version": 0
+}
+```
+
+Vynechané pole nebo `null` znamená „beze změny“. Aspoň jedno z polí `name`, `description` a `visibility` musí být uvedené, jinak `400`. Neznámá pole (např. `valid` nebo `ownerId`) se odmítají `400`. Pokud klient pošle stejné hodnoty, jaké už jsou uložené, nic se neuloží, `version` se nezmění a nevznikne záznam historie.
+
+**200 OK:** stejné atributy jako detail skupiny pro člena (sekce 10), už s novými hodnotami a novou `version`:
+
+```json
+{
+  "id": 1,
+  "name": "Florbal Ostrava",
+  "description": null,
+  "visibility": "PUBLIC",
+  "version": 1,
+  "myRole": "OWNER",
+  "members": [
+    { "userId": 42, "displayName": "Sportovec", "role": "OWNER" }
+  ]
+}
+```
+
+| Stav | Příčina | Tělo |
+|---|---|---|
+| **400** | chybějící `version`, neplatný JSON, neznámé pole, neznámá hodnota `visibility` | `ProblemDetail`, `title` = `Invalid group data`, `detail` = `Group data failed validation.` |
+| **400** | žádná vlastnost ke změně, řídicí znaky, název bez viditelného znaku, název delší než 100 znaků nebo popis delší než 2000 znaků | `ProblemDetail`, `title` = `Invalid group data`, `detail` s porušeným pravidlem (např. `At least one group attribute must be provided.`) |
+| **400** | `id` není číslo | `ProblemDetail`, `title` = `Invalid group request`, `detail` = `Group identifier must be a number.` |
+| **401** | uživatel není přihlášen | bez těla |
+| **403** | chybějící nebo neplatný CSRF token | bez `ProblemDetail`; tělo generuje Spring Security / Spring Boot |
+| **403** | účet přihlášeného uživatele už není `ACTIVE` | `ProblemDetail`, `title` = `User account not active` |
+| **403** | uživatel skupinu vidí, ale není `OWNER` (zástupce vlastníka, člen, nečlen veřejné skupiny) | `ProblemDetail`, `title` = `Operation not allowed`, `detail` = `You are not allowed to perform this operation on the group.` |
+| **404** | skupina neexistuje, je zneplatněná, nebo je soukromá a uživatel není jejím aktuálním členem | `ProblemDetail`, `title` = `Group not found`, `detail` = `Group not found.` |
+| **409** | `version` neodpovídá aktuální verzi skupiny (skupinu mezitím změnil někdo jiný), nebo souběžná úprava | `ProblemDetail`, `title` = `Group modified concurrently`, `detail` = `The group was changed in the meantime. Reload it and try again.` |
+
+Při `409` má klient znovu načíst detail, ukázat uživateli aktuální hodnoty a změnu zopakovat s novou `version`. Pořadí kontrol: přihlášení a CSRF, Bean Validation (`version`, formát JSON), aktivní účet, existence a viditelnost skupiny, role `OWNER`, obchodní validace údajů a nakonec `version`. Nečlen soukromé skupiny tak dostane `404` dřív, než se dozví cokoli dalšího, a uživatel bez oprávnění dostane `403` bez ohledu na platnost údajů.
+
+## 12. Přidání člena do skupiny
+
+**POST** `/api/v1/groups/{id}/members` · vyžaduje přihlášení a CSRF · JSON.
+
+Přímo přidá registrovaného aktivního uživatele do skupiny s rolí `MEMBER`. Smí `OWNER` a `SECONDARY_OWNER`. Vznik členství se zapíše do historie skupiny ve stejné transakci.
+
+| Path parametr | Typ | Popis |
+|---|---|---|
+| `id` | integer (int64) | ID skupiny; nečíselná hodnota vrací `400` |
+
+| Pole | Typ | Povinné | Pravidla |
+|---|---|---|---|
+| `login` | string | ano | neprázdný login přidávaného uživatele; mezery okolo a velikost písmen nevadí (normalizuje se stejně jako při registraci) |
+
+```json
+{ "login": "jana" }
+```
+
+Roli ani nic jiného poslat nelze: neznámá pole (např. `role`) se odmítají `400`.
+
+**201 Created** (bez hlavičky `Location`): stejné atributy jako detail skupiny pro člena (sekce 10), už s novým členem a s `version` zvýšenou o jedna. Tuto `version` lze rovnou použít pro úpravu skupiny (sekce 11).
+
+```json
+{
+  "id": 1,
+  "name": "Florbal Ostrava",
+  "description": null,
+  "visibility": "PRIVATE",
+  "version": 2,
+  "myRole": "OWNER",
+  "members": [
+    { "userId": 42, "displayName": "Sportovec", "role": "OWNER" },
+    { "userId": 57, "displayName": "Jana", "role": "MEMBER" }
+  ]
+}
+```
+
+Bývalého člena (členství `ENDED`) lze přidat znovu: vznikne nové členství a staré zůstane jako historie. Přidání nevyžaduje `version` od klienta. Souběžné změny skupiny nebo jejích členů ale server pozná a druhý požadavek odmítne `409`.
+
+| Stav | Příčina | Tělo |
+|---|---|---|
+| **400** | chybějící nebo prázdný `login`, neplatný JSON, neznámé pole | `ProblemDetail`, `title` = `Invalid group data`, `detail` = `Group data failed validation.` |
+| **400** | `id` není číslo | `ProblemDetail`, `title` = `Invalid group request`, `detail` = `Group identifier must be a number.` |
+| **401** | uživatel není přihlášen | bez těla |
+| **403** | chybějící nebo neplatný CSRF token | bez `ProblemDetail`; tělo generuje Spring Security / Spring Boot |
+| **403** | účet přihlášeného uživatele už není `ACTIVE` | `ProblemDetail`, `title` = `User account not active` |
+| **403** | uživatel skupinu vidí, ale není `OWNER` ani `SECONDARY_OWNER` (člen, nečlen veřejné skupiny) | `ProblemDetail`, `title` = `Operation not allowed`, `detail` = `You are not allowed to perform this operation on the group.` |
+| **404** | skupina neexistuje, je zneplatněná, nebo je soukromá a uživatel není jejím aktuálním členem | `ProblemDetail`, `title` = `Group not found`, `detail` = `Group not found.` |
+| **404** | uživatel s tímto loginem neexistuje nebo není aktivní | `ProblemDetail`, `title` = `User not found`, `detail` = `No active user with this login exists.` |
+| **409** | uživatel už je aktuálním členem skupiny (i vlastník, který přidává sám sebe) | `ProblemDetail`, `title` = `Already a member`, `detail` = `The user is already an active member of the group.` |
+| **409** | souběžná změna skupiny nebo jejích členů (např. dva současné pokusy přidat stejného uživatele) | `ProblemDetail`, `title` = `Group modified concurrently`, `detail` = `The group was changed in the meantime. Reload it and try again.` |
+
+Pořadí kontrol: přihlášení a CSRF, Bean Validation (`login`, formát JSON), aktivní účet, existence a viditelnost skupiny, role a teprve potom přidávaný login. Uživatel bez oprávnění proto dostane `403` (nebo `404` u soukromé skupiny) i pro neexistující login a nezjistí, které loginy existují. Odpověď nikdy neobsahuje zaslaný login.
+
+## 13. Moje skupiny
+
+**GET** `/api/v1/users/me/groups?page=0&size=20` · vyžaduje přihlášení · bez request body.
+
+Vrací platné skupiny, ve kterých má přihlášený uživatel aktuální členství (stav `ACTIVE`, technicky platné), a jeho roli v každé z nich. Ukončená členství a zneplatněné skupiny se nevracejí. Endpoint leží pod `/api/v1/users/me`, ale poskytuje ho modul `sportmeet-group`.
+
+| Query parametr | Typ | Výchozí | Omezení |
+|---|---|---|---|
+| `page` | integer | `0` | ≥ 0; stránkování od nuly |
+| `size` | integer | `20` | 1–100 |
+
+**200 OK:**
+
+```json
+{
+  "content": [
+    { "id": 3, "name": "Atletika", "visibility": "PUBLIC", "myRole": "OWNER" },
+    { "id": 1, "name": "Florbal Ostrava", "visibility": "PRIVATE", "myRole": "MEMBER" }
+  ],
+  "page": 0,
+  "size": 20,
+  "totalElements": 2,
+  "totalPages": 1
+}
+```
+
+Položky jsou seřazené podle `name`, při shodě podle `id`, takže stránky jsou stabilní. Řazení provádí databáze podle své collation a nemusí přesně odpovídat české abecedě (např. „Ch“). Podrobnosti o skupině vrací detail (sekce 10). Uživatel bez skupin a stránka za koncem vracejí `content: []` se správným `totalElements`.
+
+| Stav | Příčina | Tělo |
+|---|---|---|
+| **400** | `page` záporné, `size` mimo 1–100, nebo příliš velké `page` (offset `page * size` přesahuje rozsah int) | `ProblemDetail`, `title` = `Invalid group data`, `detail` s porušeným pravidlem (např. `Page size must be between 1 and 100.`) |
+| **400** | `page` nebo `size` není číslo | `ProblemDetail`, `title` = `Invalid group request`, `detail` = `Paging parameters must be numbers.` |
+| **401** | uživatel není přihlášen | bez těla |
+| **403** | účet přihlášeného uživatele už není `ACTIVE` | `ProblemDetail`, `title` = `User account not active` |
+
+Stránkování se kontroluje před stavem účtu, stejně jako u historie účtu (sekce 8).
+
+## 14. Odebrání člena ze skupiny
+
+**DELETE** `/api/v1/groups/{id}/members/{userId}` · vyžaduje přihlášení a CSRF · bez request body.
+
+Ukončí aktuální členství vybraného uživatele ve skupině. Smí `OWNER`, a to jen u člena s rolí `MEMBER`. Členství se nemaže: přejde do stavu `ENDED`, dostane čas ukončení (`ENDED_AT`) a zůstane jako historie. Ukončení se zapíše do historie skupiny (`T_GROUP_HISTORY`, změna `MEMBERSHIP_STATUS` z `ACTIVE` na `ENDED` s ID ukončeného členství) ve stejné transakci. Historie se zatím přes REST API nevystavuje.
+
+| Path parametr | Typ | Popis |
+|---|---|---|
+| `id` | integer (int64) | ID skupiny; nečíselná hodnota vrací `400` |
+| `userId` | integer (int64) | ID uživatele, jehož členství se ukončuje, tak jak ho vrací `members[].userId` v detailu skupiny (sekce 10); nečíselná hodnota vrací `400` |
+
+**Kdo smí odebrat koho.** Zatím platí jen schválené minimum:
+
+| Odebírá \ Odebíraný | `OWNER` | `SECONDARY_OWNER` | `MEMBER` |
+|---|---|---|---|
+| `OWNER` | ne (`409`) | ne (`409`) | **ano** |
+| `SECONDARY_OWNER` | ne (`403`) | ne (`403`) | ne (`403`) |
+| `MEMBER`, nečlen veřejné skupiny | ne (`403`) | ne (`403`) | ne (`403`) |
+
+Povoleno je tedy pouze `OWNER` → `MEMBER`. Ostatní kombinace (odebrání `SECONDARY_OWNER` vlastníkem a jakékoli odebírání zástupcem vlastníka) čekají na rozhodnutí týmu a do té doby jsou zakázané. Odebrání vlastníka je zakázané vždy, nezávisle na této tabulce, včetně vlastníka, který odebírá sám sebe.
+
+**200 OK:** stejné atributy jako detail skupiny pro člena (sekce 10): odebraný člen už v `members` není, `version` je o jedna vyšší a `myRole` je role toho, kdo odebíral. Tuto `version` lze rovnou použít pro úpravu skupiny (sekce 11).
+
+```json
+{
+  "id": 1,
+  "name": "Florbal Ostrava",
+  "description": null,
+  "visibility": "PRIVATE",
+  "version": 3,
+  "myRole": "OWNER",
+  "members": [
+    { "userId": 42, "displayName": "Sportovec", "role": "OWNER" }
+  ]
+}
+```
+
+| Stav | Příčina | Tělo |
+|---|---|---|
+| **400** | `id` není číslo | `ProblemDetail`, `title` = `Invalid group request`, `detail` = `Group identifier must be a number.` |
+| **400** | `userId` není číslo | `ProblemDetail`, `title` = `Invalid group request`, `detail` = `User identifier must be a number.` |
+| **401** | uživatel není přihlášen | bez těla |
+| **403** | chybějící nebo neplatný CSRF token | bez `ProblemDetail`; tělo generuje Spring Security / Spring Boot |
+| **403** | účet přihlášeného uživatele už není `ACTIVE` | `ProblemDetail`, `title` = `User account not active` |
+| **403** | uživatel skupinu vidí, ale jeho role nesmí odebírat nikoho (`SECONDARY_OWNER`, `MEMBER`, nečlen veřejné skupiny) | `ProblemDetail`, `title` = `Operation not allowed`, `detail` = `You are not allowed to perform this operation on the group.` |
+| **404** | skupina neexistuje, je zneplatněná, nebo je soukromá a uživatel není jejím aktuálním členem | `ProblemDetail`, `title` = `Group not found`, `detail` = `Group not found.` |
+| **404** | uživatel ve skupině žádné platné členství nemá (nikdy nebyl členem, neexistuje, nebo je členem jiné skupiny) | `ProblemDetail`, `title` = `Member not found`, `detail` = `The user is not a member of the group.` |
+| **409** | uživatel nemá aktuální členství, ale má už ukončené (opakované odebrání) | `ProblemDetail`, `title` = `Membership already ended`, `detail` = `The membership has already ended.` |
+| **409** | odebíraný je `OWNER`, včetně vlastníka, který odebírá sám sebe | `ProblemDetail`, `title` = `Member cannot be removed`, `detail` = `The group owner cannot be removed.` |
+| **409** | role odebíraného není v tabulce výše povolená pro roli odebírajícího (zatím `SECONDARY_OWNER`) | `ProblemDetail`, `title` = `Member cannot be removed`, `detail` = `Members with this role cannot be removed.` |
+| **409** | souběžná změna skupiny nebo jejích členů (např. dva současné pokusy odebrat stejného člena) | `ProblemDetail`, `title` = `Group modified concurrently`, `detail` = `The group was changed in the meantime. Reload it and try again.` |
+
+Pořadí kontrol (záměrně, aby se neoprávněný nic nedozvěděl): přihlášení a CSRF, typ `id` a `userId`, aktivní účet, existence a platnost skupiny, viditelnost skupiny (nečlen soukromé skupiny dostane `404`), oprávnění role odebírajícího (`403`), cílové členství (aktuální, jen ukončené `409`, žádné `404`), cíl je `OWNER` (`409`), role cíle v tabulce (`409`) a nakonec ukončení. Uživatel bez oprávnění proto dostane `403` (nebo `404` u soukromé skupiny) pro jakékoli `userId` a nezjistí, kdo je členem; `Member not found` a `Membership already ended` vidí jen `OWNER`, který seznam členů zná. `userId` člena z jiné skupiny vrací `404 Member not found`, takže podvržením ID v URL nelze odebrat člena cizí skupiny.
+
+**Co se stane s daty.** Řádek členství se fyzicky nemaže: stav `ACTIVE` se změní na `ENDED`, vyplní se `ENDED_AT` a členství zůstane technicky platné; role, skupina, uživatel a čas vzniku se nemění. Vznikne právě jeden záznam historie. Účet odebraného uživatele ani jeho členství v jiných skupinách se nemění. Dva souběžné pokusy odebrat téhož člena nikdy neuspějí oba: druhý skončí `409` (`Group modified concurrently`, nebo `Membership already ended`, přijde-li až po dokončení prvního). Odebraného uživatele lze později přidat znovu (sekce 12): vznikne nové členství a staré zůstane jako historie.
+
+**Dopad na přístup odebraného.** Oprávnění se vyhodnocuje z aktuálního členství při každém požadavku, takže odebraný uživatel ztrácí oprávnění plynoucí z členství okamžitě, i když zůstává přihlášený. Soukromá skupina mu vrací `404`, u veřejné skupiny vidí jen základní údaje (`myRole` a `members` jsou `null`) a skupina zmizí z přehledu „moje skupiny“ (sekce 13). Jeho session, účet i ostatní skupiny dál fungují. Dopady na akce, diskuze a notifikace zatím nejsou implementované.
 
 ## Typický scénář pro frontend a API testy
 
@@ -258,7 +582,12 @@ Role členů (`OWNER`, `SECONDARY_OWNER`, `MEMBER`) a stavy členství (`ACTIVE`
 6. `PATCH /api/v1/users/me` jako JSON s CSRF → `200`, upravený profil.
 7. `GET /api/v1/users/me/history?page=0&size=20` → `200`, historie obsahuje změnu.
 8. `POST /api/v1/groups` jako JSON s CSRF → `201`, vlastní skupina s `id` a `Location`.
-9. `POST /api/v1/auth/logout` s CSRF → `204`; opakovaný `GET /api/v1/auth/session` → `401`.
+9. `GET` na URL z `Location` → `200`, detail skupiny s `myRole` = `OWNER`, zakladatelem v `members` a `version`.
+10. `PATCH` na stejnou URL jako JSON s CSRF a s `version` z detailu → `200`, upravená skupina s novou `version`.
+11. `POST` na `{URL skupiny}/members` s loginem jiného registrovaného uživatele a s CSRF → `201`, detail skupiny s novým členem.
+12. `GET /api/v1/users/me/groups` → `200`, skupina je v přehledu s `myRole` = `OWNER`.
+13. `DELETE` na `{URL skupiny}/members/{userId}` přidaného člena s CSRF → `200`, detail skupiny bez odebraného člena a s `version` zvýšenou o jedna.
+14. `POST /api/v1/auth/logout` s CSRF → `204`; opakovaný `GET /api/v1/auth/session` → `401`.
 
 ## Údržba dokumentace
 

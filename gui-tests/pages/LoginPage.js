@@ -1,20 +1,28 @@
-// Page Object Model for current React login form (not the legacy /login from PR #6).
+// PR #25: Login is now a modal on the dashboard or registration page.
+// The React /login route is not a functional standalone login form.
 export class LoginPage {
   constructor(page) {
     this.page = page;
-    this.form = page.getByTestId('login-form');
-    this.login = page.getByTestId('input-email'); // Existing frontend test id is named 'email'.
-    this.password = page.getByTestId('input-password');
-    this.submitButton = page.getByTestId('submit-btn');
-    this.registrationLink = page.getByTestId('link-register');
-    this.apiError = page.locator('.register-card > p[role="alert"]');
-    this.registeredMessage = page.getByRole('status');
+    this.modal = page.locator('.modal-overlay .modal-content');
+    this.form = this.modal.locator('form');
+    // LoginForm presently has no test IDs or label/htmlFor linkage.
+    // Scope these locators to the modal form to avoid matching other inputs.
+    this.login = this.form.locator('input[type="text"]');
+    this.password = this.form.locator('input[type="password"]');
+    this.submitButton = this.form.locator('button[type="submit"]');
+    this.registrationLink = this.modal.getByRole('button', { name: 'Přejít na registraci' });
+    this.apiError = this.modal.locator('.dashboard-error-banner[role="alert"]');
   }
 
-  async goto() { await this.page.goto('/login'); }
+  async goto() {
+    await this.page.goto('/');
+    await this.page.locator('.dashboard-navbar .login-nav-btn').click();
+  }
+
   async fill({ login, password }) {
     await this.login.fill(login);
     await this.password.fill(password);
   }
+
   async submit() { await this.submitButton.click(); }
 }

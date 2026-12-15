@@ -1,4 +1,5 @@
-// API routes are in-browser mocks. They capture requests but cannot change a real database.
+// Isolated GUI tests: mocks verify React behavior, not database persistence.
+// Real browser -> backend -> DB scenarios belong to a separate E2E suite.
 export async function mockRegistration(page, status = 201) {
   const requests = [];
   await page.route('**/api/v1/users', async route => {
@@ -42,14 +43,21 @@ export async function mockLogin(page, status = 401) {
   return requests;
 }
 
-export async function mockCurrentUser(page) {
-  await page.route('**/api/v1/users/me', route => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      login: 'playwright_gui_user',
-      displayName: 'Playwright GUI User',
-      email: 'playwright-gui@example.test',
-    }),
-  }));
+// The current Dashboard loads /users/me on initial render, before login.
+// Model it as unauthenticated first, then authenticated after a successful mocked login.
+export async function mockCurrentUser(page, isAuthenticated = () => false) {
+  await page.route('**/api/v1/users/me', route => {
+    if (!isAuthenticated()) {
+      return route.fulfill({ status: 401, body: '' });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        login: 'playwright_gui_user',
+        displayName: 'Playwright GUI User',
+        email: 'playwright-gui@example.test',
+      }),
+    });
+  });
 }

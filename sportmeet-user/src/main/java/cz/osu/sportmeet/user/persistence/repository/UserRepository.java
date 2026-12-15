@@ -1,8 +1,12 @@
 package cz.osu.sportmeet.user.persistence.repository;
 
 import cz.osu.sportmeet.user.persistence.entity.User;
+import jakarta.persistence.LockModeType;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 
@@ -39,4 +43,22 @@ public interface UserRepository extends JpaRepository<User, Long>
      * @return matching user if one exists
      */
     Optional<User> findByLogin(String login);
+
+    /**
+     * Finds an account by canonical e-mail.
+     *
+     * @param email normalized address
+     * @return account if present
+     */
+    Optional<User> findByEmail(String email);
+
+    /**
+     * Locks the account while issuing or consuming recovery credentials.
+     *
+     * @param id account identifier
+     * @return locked account if present
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findByIdForUpdate(@Param("id") Long id);
 }
