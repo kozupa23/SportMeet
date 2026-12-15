@@ -16,6 +16,9 @@ import cz.osu.sportmeet.group.application.exception.AlreadyMemberException;
 import cz.osu.sportmeet.group.application.exception.ConcurrentGroupModificationException;
 import cz.osu.sportmeet.group.application.exception.GroupAccessDeniedException;
 import cz.osu.sportmeet.group.application.exception.GroupNotFoundException;
+import cz.osu.sportmeet.group.application.exception.MemberNotFoundException;
+import cz.osu.sportmeet.group.application.exception.MemberNotRemovableException;
+import cz.osu.sportmeet.group.application.exception.MembershipAlreadyEndedException;
 import cz.osu.sportmeet.group.application.exception.UnknownUserException;
 import cz.osu.sportmeet.group.application.validation.GroupValidator;
 import cz.osu.sportmeet.group.domain.GroupVisibility;
@@ -71,6 +74,14 @@ public class GroupFacadeImpl implements GroupFacade
     /** Roles allowed to add members to a group. */
     private static final Set<MembershipRole> MEMBER_MANAGERS =
             EnumSet.of(MembershipRole.OWNER, MembershipRole.SECONDARY_OWNER);
+
+    /**
+     * Removal matrix: which roles of members each role may remove. Roles without an entry may remove nobody.
+     * Other combinations (owner removing a secondary owner, secondary owner removing anyone) wait for decision D-03.
+     * Protection of the owner is a separate check in {@code removeMember} so that no change here can lift it.
+     */
+    private static final Map<MembershipRole, Set<MembershipRole>> REMOVABLE_ROLES =
+            Map.of(MembershipRole.OWNER, EnumSet.of(MembershipRole.MEMBER));
 
     private final GroupRepository groupRepository;
     private final MembershipRepository membershipRepository;
@@ -259,6 +270,58 @@ public class GroupFacadeImpl implements GroupFacade
 
         // The forced increment raises the version at commit by exactly one: either the commit succeeds and
         // this is the version a following read returns, or the request ends with 409.
+        Long versionAfterCommit = Preconditions.checkNotNull(group.getVersion(),
+                "A persisted group must have a version") + 1;
+
+        return detail(group, role, currentMembers(groupId), versionAfterCommit);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public GroupDetail removeMember(String login, Long groupId, Long memberUserId)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
+        Preconditions.checkNotNull(memberUserId, "memberUserId must not be null");
+
+        Long userId = groupAccess.activeUserId(login);
+        // Optimistic load, same as when adding: concurrent membership changes of one group cannot both succeed.
+        Group group = groupRepository.findForMembershipChangeByIdAndValidTrue(groupId)
+                .orElseThrow(GroupNotFoundException::new);
+        // Users who may not see the group get 404 from visibleRole; those who see it but may remove nobody get 403.
+        MembershipRole role = groupAccess.visibleRole(group, userId).orElseThrow(GroupAccessDeniedException::new);
+        Set<MembershipRole> removable = REMOVABLE_ROLES.getOrDefault(role, Set.of());
+        if (removable.isEmpty())
+        {
+            throw new GroupAccessDeniedException();
+        }
+
+        // The target is looked up only after the permission check so that outsiders cannot probe memberships.
+        Optional<Membership> current = membershipRepository.findCurrentMembership(groupId, memberUserId);
+        if (current.isEmpty())
+        {
+            throw membershipRepository.hasEndedMembership(groupId, memberUserId)
+                    ? new MembershipAlreadyEndedException()
+                    : new MemberNotFoundException();
+        }
+        Membership membership = current.get();
+        if (membership.getRole() == MembershipRole.OWNER)
+        {
+            throw MemberNotRemovableException.owner();
+        }
+        if (!removable.contains(membership.getRole()))
+        {
+            throw MemberNotRemovableException.role();
+        }
+
+        membership.end(OffsetDateTime.now(ZoneOffset.UTC), userId);
+        // Saved through the repository so that the history event is published.
+        membershipRepository.save(membership);
+
+        // The forced increment raises the version at commit by exactly one (see addMember).
         Long versionAfterCommit = Preconditions.checkNotNull(group.getVersion(),
                 "A persisted group must have a version") + 1;
 

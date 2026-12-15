@@ -6,6 +6,9 @@ import cz.osu.sportmeet.group.application.exception.ConcurrentGroupModificationE
 import cz.osu.sportmeet.group.application.exception.GroupAccessDeniedException;
 import cz.osu.sportmeet.group.application.exception.GroupNotFoundException;
 import cz.osu.sportmeet.group.application.exception.InactiveUserException;
+import cz.osu.sportmeet.group.application.exception.MemberNotFoundException;
+import cz.osu.sportmeet.group.application.exception.MemberNotRemovableException;
+import cz.osu.sportmeet.group.application.exception.MembershipAlreadyEndedException;
 import cz.osu.sportmeet.group.application.exception.UnknownUserException;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.dao.ConcurrencyFailureException;
@@ -140,7 +143,8 @@ public final class GroupExceptionHandler
 
     /**
      * Rejects a URL value that is not a number: non-numeric paging parameters, for example
-     * {@code /api/v1/users/me/groups?page=abc}, or a group identifier such as {@code /api/v1/groups/abc}.
+     * {@code /api/v1/users/me/groups?page=abc}, a group identifier such as {@code /api/v1/groups/abc}, or a member
+     * identifier such as {@code /api/v1/groups/1/members/abc}.
      *
      * @param exception type mismatch of a request parameter or path variable
      * @return HTTP 400 Problem Details response
@@ -148,12 +152,50 @@ public final class GroupExceptionHandler
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ProblemDetail> invalidNumber(MethodArgumentTypeMismatchException exception)
     {
-        String name = exception.getName();
-        String detail = "page".equals(name) || "size".equals(name)
-                ? "Paging parameters must be numbers."
-                : "Group identifier must be a number.";
+        String detail = switch (exception.getName())
+        {
+            case "page", "size" -> "Paging parameters must be numbers.";
+            case "userId" -> "User identifier must be a number.";
+            default -> "Group identifier must be a number.";
+        };
 
         return problem(HttpStatus.BAD_REQUEST, "Invalid group request", detail);
+    }
+
+    /**
+     * Reports a user who has no valid membership in the group; the group itself is visible to the caller.
+     *
+     * @param exception member lookup failure
+     * @return HTTP 404 Problem Details response
+     */
+    @ExceptionHandler(MemberNotFoundException.class)
+    public ResponseEntity<ProblemDetail> memberNotFound(MemberNotFoundException exception)
+    {
+        return problem(HttpStatus.NOT_FOUND, "Member not found", exception.getMessage());
+    }
+
+    /**
+     * Reports an attempt to remove a member whose membership has already ended.
+     *
+     * @param exception repeated removal failure
+     * @return HTTP 409 Problem Details response
+     */
+    @ExceptionHandler(MembershipAlreadyEndedException.class)
+    public ResponseEntity<ProblemDetail> membershipAlreadyEnded(MembershipAlreadyEndedException exception)
+    {
+        return problem(HttpStatus.CONFLICT, "Membership already ended", exception.getMessage());
+    }
+
+    /**
+     * Reports an attempt to remove the group owner or a member whose role may not be removed.
+     *
+     * @param exception protected member failure
+     * @return HTTP 409 Problem Details response
+     */
+    @ExceptionHandler(MemberNotRemovableException.class)
+    public ResponseEntity<ProblemDetail> memberNotRemovable(MemberNotRemovableException exception)
+    {
+        return problem(HttpStatus.CONFLICT, "Member cannot be removed", exception.getMessage());
     }
 
     private static ResponseEntity<ProblemDetail> problem(HttpStatus status, String title, String detail)

@@ -85,7 +85,7 @@ public class Membership implements MainDatabaseEntity
 
     @Transient
     @Getter(AccessLevel.NONE)
-    private final List<MembershipChanged> domainEvents = new ArrayList<>();
+    private final List<PendingChange> pendingChanges = new ArrayList<>();
 
     /**
      * Creates the active {@code OWNER} membership of the user who founded the group.
@@ -118,15 +118,48 @@ public class Membership implements MainDatabaseEntity
     }
 
     /**
+     * Ends an active membership. The row is kept as history; the role stays unchanged.
+     * All checks run before any state is changed, so a rejected call leaves the membership untouched.
+     * The refusal to end an {@code OWNER} membership is a safety net for the invariant that a group always has
+     * an owner; the database does not guard against a group with no owner.
+     *
+     * @param endedAt time the membership ended
+     * @param endedBy identifier of the user who removed the member
+     * @throws IllegalStateException    if the membership is not active or has the {@code OWNER} role
+     * @throws IllegalArgumentException if {@code endedAt} precedes the creation time
+     */
+    public void end(OffsetDateTime endedAt, Long endedBy)
+    {
+        Preconditions.checkNotNull(endedAt, "endedAt must not be null");
+        Preconditions.checkNotNull(endedBy, "endedBy must not be null");
+        Preconditions.checkState(status == MembershipStatus.ACTIVE, "Only an active membership can be ended");
+        Preconditions.checkState(role != MembershipRole.OWNER, "An owner membership cannot be ended");
+
+        dataInfo.markModified(endedAt, endedBy, DataInfoObjectType.USER);
+        status = MembershipStatus.ENDED;
+        this.endedAt = endedAt;
+        registerChange(GroupHistoryAttribute.MEMBERSHIP_STATUS, MembershipStatus.ACTIVE.name(),
+                MembershipStatus.ENDED.name(), endedBy, endedAt);
+    }
+
+    /**
      * Returns events registered since the last publication.
-     * Invoked by Spring Data after {@code save*}; also useful for verifying domain behaviour.
+     * Invoked by Spring Data after {@code save*}, when the database has already assigned the membership ID that
+     * the events carry; therefore the events are built here and not when the change is registered.
      *
      * @return immutable snapshot of pending events
+     * @throws IllegalStateException if the membership has not been persisted yet
      */
     @DomainEvents
     public List<MembershipChanged> getDomainEvents()
     {
-        return List.copyOf(domainEvents);
+        Long membershipId = getId();
+
+        return pendingChanges.stream()
+                .map(change -> new MembershipChanged(groupId, membershipId, userId, change.attribute(),
+                        change.oldValue(), change.newValue(), change.changedBy(), DataInfoObjectType.USER,
+                        change.changedAt()))
+                .toList();
     }
 
     /**
@@ -135,7 +168,7 @@ public class Membership implements MainDatabaseEntity
     @AfterDomainEventPublication
     void clearDomainEvents()
     {
-        domainEvents.clear();
+        pendingChanges.clear();
     }
 
     private static Membership create(Long groupId, Long userId, MembershipRole role, Long createdBy,
@@ -152,18 +185,18 @@ public class Membership implements MainDatabaseEntity
         membership.status = MembershipStatus.ACTIVE;
         membership.valid = true;
         membership.dataInfo = DataInfo.forCreation(createdAt, createdBy, DataInfoObjectType.USER);
-        membership.registerChange(GroupHistoryAttribute.MEMBERSHIP_STATUS, MembershipStatus.ACTIVE.name(), createdBy,
+        membership.registerChange(GroupHistoryAttribute.MEMBERSHIP_STATUS, null, MembershipStatus.ACTIVE.name(),
+                createdBy, createdAt);
+        membership.registerChange(GroupHistoryAttribute.MEMBERSHIP_ROLE, null, role.name(), createdBy,
                 createdAt);
-        membership.registerChange(GroupHistoryAttribute.MEMBERSHIP_ROLE, role.name(), createdBy, createdAt);
 
         return membership;
     }
 
-    private void registerChange(GroupHistoryAttribute attribute, String newValue, Long changedBy,
-                                OffsetDateTime changedAt)
+    private void registerChange(GroupHistoryAttribute attribute, @Nullable String oldValue, String newValue,
+                                Long changedBy, OffsetDateTime changedAt)
     {
-        domainEvents.add(new MembershipChanged(groupId, userId, attribute, null, newValue, changedBy,
-                DataInfoObjectType.USER, changedAt));
+        pendingChanges.add(new PendingChange(attribute, oldValue, newValue, changedBy, changedAt));
     }
 
     /**
@@ -178,5 +211,13 @@ public class Membership implements MainDatabaseEntity
         Preconditions.checkState(id != null, "Membership ID has not been generated yet");
 
         return id;
+    }
+
+    /**
+     * Membership change waiting for publication; the membership ID is added when the event is built.
+     */
+    private record PendingChange(GroupHistoryAttribute attribute, @Nullable String oldValue, String newValue,
+                                 Long changedBy, OffsetDateTime changedAt)
+    {
     }
 }
