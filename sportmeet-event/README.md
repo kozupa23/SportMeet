@@ -102,7 +102,7 @@ Aktuální čas se získává jako `OffsetDateTime.now(ZoneOffset.UTC)`; `EventF
 - Ze skupinového modulu používá pouze veřejné `cz.osu.sportmeet.group.api.access`, nikoli `group.application`, `group.domain` ani `group.persistence`.
 - `groupId` a `authorId` se ukládají jako identifikátory (`Long`), bez JPA vazeb na interní entity jiných modulů. Referenční integritu zajišťují databázové cizí klíče.
 - Založení akce je jedna transakce. `GroupEventAccessFacade` využívá protokol optimistické změny verze skupiny, aby se souběžná změna skupiny nebo členství nemohla tiše minout s autorizací akce.
-- Databázové schéma přidává Flyway migrace `sportmeet-app/src/main/resources/db/migration/V9__create_event.sql`.
+- Databázové schéma přidává Flyway migrace `../sportmeet-app/src/main/resources/db/migration/V10__create_event.sql`.
 - Modul se nespouští samostatně; je součástí jedné Spring Boot aplikace.
 
 ## Testování
