@@ -1,41 +1,38 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 $guiDir = $PSScriptRoot
 $root = [System.IO.Path]::GetFullPath((Join-Path $guiDir '..'))
 
 if (!(Test-Path -LiteralPath (Join-Path $root 'pom.xml'))) {
     throw 'Wrong location: SportMeet/pom.xml not found.'
 }
-if (!(Test-Path -LiteralPath (Join-Path $root 'sportmeet-frontend\vite.config.e2e.js'))) {
-    throw 'Missing test-only Vite config.'
+$branch = (& git -C $root branch --show-current).Trim()
+if ($branch -ne 'test/KAN-128-react-rest-e2e') {
+    throw 'Wrong branch. Switch to test/KAN-128-react-rest-e2e.'
 }
-if (!(Test-Path -LiteralPath (Join-Path $guiDir 'node_modules\playwright\cli.js'))) {
-    throw 'GUI Playwright installation missing. Run the existing Start-GuiTests.ps1 first.'
+if (!(Test-Path -LiteralPath (Join-Path $root 'sportmeet-frontend/vite.config.e2e.js'))) {
+    throw 'Missing E2E Vite configuration.'
+}
+if (!(Test-Path -LiteralPath (Join-Path $guiDir 'node_modules/playwright/cli.js'))) {
+    throw 'Playwright is missing. Run Start-GuiTests.ps1 once to install it.'
 }
 if (!(Get-NetTCPConnection -LocalPort 18080 -State Listen -ErrorAction SilentlyContinue)) {
-    throw 'Test backend on port 18080 is not running. Do not start E2E against port 8080.'
+    throw 'Backend is not listening on port 18080.'
+}
+
+Write-Host 'KAN-128 runs against the real backend and creates a test user.' -ForegroundColor Cyan
+Write-Host 'Make sure port 18080 uses ONLY the dedicated test database sportmeet_test_kan135.' -ForegroundColor Yellow
+Write-Host 'Test accounts are NOT removed automatically (no direct SQL in Playwright).' -ForegroundColor Yellow
+$confirm = Read-Host 'Enter sportmeet_test_kan135 to acknowledge the test database'
+if ($confirm -ne 'sportmeet_test_kan135') {
+    throw 'Test database not confirmed. No test was run.'
 }
 
 Push-Location -LiteralPath $guiDir
 try {
-    if (!(Test-Path -LiteralPath '.\node_modules\pg\package.json')) {
-        Write-Host 'Installing PostgreSQL test driver in gui-tests...' -ForegroundColor Cyan
-        & npm.cmd install --save-dev 'pg@8'
-        if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL npm package install failed.' }
+    & node (Join-Path $guiDir 'node_modules/playwright/cli.js') test --config=playwright.e2e.config.js
+    if ($LASTEXITCODE -ne 0) {
+        throw 'KAN-128 E2E failed: inspect the Playwright trace before changing the test.'
     }
-
-    $secure = Read-Host 'Test PostgreSQL password (sportmeet_kan135)' -AsSecureString
-    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-    try {
-        $env:SPORTMEET_E2E_DB_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
-    } finally {
-        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
-        $secure.Dispose()
-    }
-
-    Write-Host 'Running KAN-128 against REAL API (18080) and test DB...' -ForegroundColor Cyan
-    & node '.\node_modules\playwright\cli.js' test --config=playwright.e2e.config.js
-    if ($LASTEXITCODE -ne 0) { throw 'KAN-128 E2E test failed.' }
 } finally {
-    Remove-Item Env:\SPORTMEET_E2E_DB_PASSWORD -ErrorAction SilentlyContinue
     Pop-Location
 }

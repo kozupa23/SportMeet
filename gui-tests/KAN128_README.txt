@@ -1,16 +1,29 @@
-KAN-128 real E2E test (browser + REST + PostgreSQL)
+KAN-128 – real, user-facing Playwright E2E test
 
-Requirements:
-- Branch test/KAN-128-react-rest-e2e, based on test/playwright-registration
-- Backend running on 127.0.0.1:18080 against sportmeet_test_kan135
-- Vite test frontend running on 127.0.0.1:5174; config is included
-- Existing gui-tests Playwright installation from PR #25
+Flow: browser -> React registration -> real REST backend -> test PostgreSQL ->
+confirmation -> login modal -> logged-in user displayed by React.
 
-Extract ZIP into the real SportMeet repository root (the folder containing pom.xml).
-Run in PowerShell:
-  & '.\gui-tests\Start-KAN128-E2E.ps1'
+Test deliberately performs NO SQL calls and NO API mocking.
+The Java integration suite owns database assertions and transaction behavior.
 
-It prompts for test DB password, installs 'pg' only once, and runs exactly
-one real E2E test. It automatically deletes only the generated test account.
-The mock GUI tests under gui-tests/specs/ are not modified or executed.
-Do not commit until the local test passes twice and CI is configured.
+Local prerequisites:
+1. Switch to test/KAN-128-react-rest-e2e.
+2. Start the Spring Boot backend on port 18080 with the disposable
+   PostgreSQL database 'sportmeet_test_kan135' (NOT a development/production DB).
+3. Run in the SportMeet repository root:
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\gui-tests\Start-KAN128-E2E.ps1
+4. Confirm the test database name when prompted.
+
+Each invocation creates a distinct test user. No database cleanup is performed
+by Playwright; this needs a separate, controlled test-data cleanup procedure.
+In GitHub CI, PostgreSQL is a fresh disposable service container each run.
+
+KNOWN APPLICATION BEHAVIOR TO VERIFY:
+In the current RegisterForm.jsx, handleLoginSuccess() closes the login dialog
+and navigates to '/' without calling the authentication API.
+The E2E test correctly fails at the signed-in user assertion until this
+registration-to-login path is fixed in the application by its owner.
+Do not mock the login, bypass the confirmation action, or weaken assertions
+merely to force a green result. Keep the failing trace for the team.
+
+The 10 mocked GUI tests in gui-tests/specs/ are kept separate.
