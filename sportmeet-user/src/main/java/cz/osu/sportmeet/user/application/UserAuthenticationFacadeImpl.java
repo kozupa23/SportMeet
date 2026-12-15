@@ -50,6 +50,7 @@ public class UserAuthenticationFacadeImpl implements UserAuthenticationFacade
                 .map(user -> new UserCredentials(
                         user.getLogin(),
                         user.getPasswordHash(),
-                        user.isValid() && user.getState() == UserState.ACTIVE));
+                        user.isValid() && user.getState() == UserState.ACTIVE,
+                        user.getCredentialsVersion()));
     }
 }

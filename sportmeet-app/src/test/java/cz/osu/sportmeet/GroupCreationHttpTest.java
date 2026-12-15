@@ -17,6 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -89,6 +91,38 @@ class GroupCreationHttpTest
     }
 
     /**
+     * The founder's joining is recorded in the group history as status and role, both by the founder.
+     */
+    @Test
+    void foundingRecordsOwnerMembershipInHistory() throws Exception
+    {
+        try (HttpClient client = HttpTestSupport.newClient())
+        {
+            http.registerAndLogin(client, HttpTestSupport.uniqueLogin("owner"));
+            long userId = http.json(http.get(client, ME)).get("id").asLong();
+
+            long groupId = http.json(post(client, "{\"name\":\"Basketbal\"}")).get("id").asLong();
+
+            List<Map<String, Object>> history = jdbcTemplate.queryForList("SELECT ATTRIBUTE_NAME, OLD_VALUE, "
+                    + "NEW_VALUE, MEMBERSHIP_ID, MEMBER_USER_ID, CHANGED_BY, CHANGED_BY_TYPE FROM T_GROUP_HISTORY "
+                    + "WHERE GROUP_ID = ? ORDER BY ID", groupId);
+            Long membershipId = jdbcTemplate.queryForObject(
+                    "SELECT ID FROM T_GROUP_MEMBERSHIP WHERE GROUP_ID = ? AND USER_ID = ?", Long.class, groupId,
+                    userId);
+            assertThat(history).hasSize(2);
+            assertThat(history.get(0)).containsEntry("ATTRIBUTE_NAME", "MEMBERSHIP_STATUS")
+                    .containsEntry("OLD_VALUE", null).containsEntry("NEW_VALUE", "ACTIVE");
+            assertThat(history.get(1)).containsEntry("ATTRIBUTE_NAME", "MEMBERSHIP_ROLE")
+                    .containsEntry("OLD_VALUE", null).containsEntry("NEW_VALUE", "OWNER");
+            assertThat(history).allSatisfy(row -> assertThat(row)
+                    .containsEntry("MEMBERSHIP_ID", membershipId)
+                    .containsEntry("MEMBER_USER_ID", userId)
+                    .containsEntry("CHANGED_BY", userId)
+                    .containsEntry("CHANGED_BY_TYPE", "USER"));
+        }
+    }
+
+    /**
      * AC3, AC4: description is optional and visibility defaults to PRIVATE.
      */
     @Test
@@ -146,7 +180,8 @@ class GroupCreationHttpTest
     }
 
     /**
-     * AC2, AC9: invalid data is rejected with Problem Details and no group is created.
+     * AC2, AC9: invalid data (including control characters, invisible names and unknown properties)
+     * is rejected with Problem Details and no group is created.
      */
     @Test
     void invalidDataIsRejectedWithoutCreatingGroup() throws Exception
@@ -163,6 +198,12 @@ class GroupCreationHttpTest
             assertBadRequest(post(client, "{\"name\":\"Volejbal\",\"description\":\"" + "x".repeat(2001) + "\"}"));
             assertBadRequest(post(client, "{\"name\":\"Volejbal\",\"visibility\":\"SECRET\"}"));
             assertBadRequest(post(client, "{\"name\":"));
+            // NUL cannot be stored by PostgreSQL (would be HTTP 500); a zero-width space alone looks empty.
+            assertBadRequest(post(client, "{\"name\":\"Null\\u0000Byte\"}"));
+            assertBadRequest(post(client, "{\"name\":\"\\u200B\"}"));
+            // Unknown properties are rejected instead of silently ignored (a typo would otherwise create PRIVATE).
+            assertBadRequest(post(client, "{\"name\":\"Volejbal\",\"visiblity\":\"PUBLIC\"}"));
+            assertBadRequest(post(client, "{\"name\":\"Volejbal\",\"ownerId\":1}"));
 
             assertThat(groupsCreatedBy(userId)).isZero();
         }

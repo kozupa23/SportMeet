@@ -143,6 +143,86 @@ class GroupPersistenceTest
                 CREATED_AT, founderId)).isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    /**
+     * Authorization of the group detail relies on what a "current" membership is: ACTIVE and technically valid.
+     * Verified against the database, because the repository methods are derived queries.
+     */
+    @Test
+    void currentMembershipMeansActiveAndValid()
+    {
+        Long founderId = founder("currentfounder");
+        Long activeId = founder("currentactive");
+        Long endedId = founder("currentended");
+        Long invalidId = founder("currentinvalid");
+        Long groupId = groupRepository.saveAndFlush(Group.create("Tenis", null,
+                GroupVisibility.PRIVATE, founderId, CREATED_AT)).getId();
+        membershipRepository.saveAndFlush(Membership.owner(groupId, founderId, CREATED_AT));
+        String insert = "INSERT INTO T_GROUP_MEMBERSHIP (GROUP_ID, USER_ID, ROLE, STATUS, ENDED_AT, VALID, "
+                + "CREATED_AT, CREATED_BY_OBJECT_ID, CREATED_BY_OBJECT_TYPE, VERSION) "
+                + "VALUES (?, ?, 'MEMBER', ?, ?, ?, ?, ?, 'USER', 0)";
+        jdbcTemplate.update(insert, groupId, activeId, "ACTIVE", null, true, CREATED_AT, activeId);
+        jdbcTemplate.update(insert, groupId, endedId, "ENDED", CREATED_AT.plusDays(1), true, CREATED_AT, endedId);
+        jdbcTemplate.update(insert, groupId, invalidId, "ACTIVE", null, false, CREATED_AT, invalidId);
+
+        assertThat(membershipRepository.findCurrentMembers(groupId)).extracting(Membership::getUserId)
+                .containsExactlyInAnyOrder(founderId, activeId);
+        assertThat(membershipRepository.findCurrentMembership(groupId, activeId)).isPresent();
+        assertThat(membershipRepository.findCurrentMembership(groupId, endedId)).isEmpty();
+        assertThat(membershipRepository.findCurrentMembership(groupId, invalidId)).isEmpty();
+        assertThat(membershipRepository.findCurrentMembershipsOfUser(activeId))
+                .extracting(Membership::getGroupId).containsExactly(groupId);
+        assertThat(membershipRepository.findCurrentMembershipsOfUser(endedId)).isEmpty();
+        assertThat(membershipRepository.findCurrentMembershipsOfUser(invalidId)).isEmpty();
+
+        assertThat(groupRepository.findByIdAndValidTrue(groupId)).isPresent();
+        jdbcTemplate.update("UPDATE T_GROUP SET VALID = FALSE WHERE ID = ?", groupId);
+        assertThat(groupRepository.findByIdAndValidTrue(groupId)).isEmpty();
+    }
+
+    /**
+     * Verifies that the history table itself enforces its rules: a USER actor has an identifier, a SYSTEM actor
+     * has none, only known attributes are stored, and exactly membership changes identify the affected member.
+     */
+    @Test
+    void historyTableEnforcesActorAttributeAndMemberRules()
+    {
+        Long founderId = founder("historychecks");
+        Long groupId = groupRepository.saveAndFlush(Group.create("Šachy", null,
+                GroupVisibility.PRIVATE, founderId, CREATED_AT)).getId();
+        String insert = "INSERT INTO T_GROUP_HISTORY (GROUP_ID, MEMBER_USER_ID, ATTRIBUTE_NAME, OLD_VALUE, NEW_VALUE, "
+                + "CHANGED_BY, CHANGED_BY_TYPE, CHANGED_AT) VALUES (?, ?, ?, 'old', 'new', ?, ?, CURRENT_TIMESTAMP)";
+        String insertWithMembership = "INSERT INTO T_GROUP_HISTORY (GROUP_ID, MEMBERSHIP_ID, MEMBER_USER_ID, "
+                + "ATTRIBUTE_NAME, OLD_VALUE, NEW_VALUE, CHANGED_BY, CHANGED_BY_TYPE, CHANGED_AT) "
+                + "VALUES (?, ?, ?, ?, 'old', 'new', ?, 'USER', CURRENT_TIMESTAMP)";
+        Long membershipId = membershipRepository.saveAndFlush(Membership.owner(groupId, founderId, CREATED_AT)).getId();
+
+        assertThat(jdbcTemplate.update(insert, groupId, null, "NAME", founderId, "USER")).isEqualTo(1);
+        assertThat(jdbcTemplate.update(insert, groupId, null, "VALID", null, "SYSTEM")).isEqualTo(1);
+        assertThat(jdbcTemplate.update(insert, groupId, founderId, "MEMBERSHIP_ROLE", founderId, "USER"))
+                .isEqualTo(1);
+
+        assertThatThrownBy(() -> jdbcTemplate.update(insert, groupId, null, "NAME", null, "USER"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update(insert, groupId, null, "NAME", founderId, "SYSTEM"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update(insert, groupId, null, "OWNER_ID", founderId, "USER"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update(insert, groupId, null, "MEMBERSHIP_STATUS", founderId, "USER"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update(insert, groupId, founderId, "NAME", founderId, "USER"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThat(jdbcTemplate.update(insertWithMembership, groupId, membershipId, founderId, "MEMBERSHIP_ROLE",
+                founderId)).isEqualTo(1);
+        assertThatThrownBy(() -> jdbcTemplate.update(insertWithMembership, groupId, membershipId, null, "NAME",
+                founderId)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update(insertWithMembership, groupId, membershipId + 1000, founderId,
+                "MEMBERSHIP_ROLE", founderId)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    /**
+     * Persists a user that can be referenced by groups and memberships.
+     */
     private Long founder(String login)
     {
         return userRepository.saveAndFlush(User.create(login, "Founder", login + "@example.com",
