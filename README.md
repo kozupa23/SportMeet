@@ -202,7 +202,23 @@ vlastní větev -> commit -> push -> Pull Request -> code review -> merge do mai
 ## Multi-module Maven
 
 Backend tvoří Maven moduly `sportmeet-app` (spustitelná Spring Boot aplikace),
-`sportmeet-user` (uživatelé a jejich historie), `sportmeet-group` (sportovní skupiny a členství)
-a `sportmeet-common` (sdílené typy).
+`sportmeet-user` (uživatelé a jejich historie), `sportmeet-group` (sportovní skupiny a členství),
+`sportmeet-event` (sportovní akce a jejich vytváření) a `sportmeet-common` (sdílené typy).
 
 Pro IntelliJ: po otevreni projektu znovu nacist Maven projekty a v pripade potreby opravit Spring Boot run konfiguraci tak, aby odkazovala na `sportmeet-app`.
+
+## REST API a dokumentace
+
+Přehled implementovaných endpointů, příklady požadavků a odpovědí jsou v
+[`docs/REST_API.md`](docs/REST_API.md). Strojově čitelný kontrakt je v
+[`docs/openapi.yaml`](docs/openapi.yaml).
+
+Vytvoření jednorázové sportovní akce v existující skupině zajišťuje modul `sportmeet-event`:
+
+```http
+POST /api/v1/groups/{groupId}/events
+```
+
+Operace vyžaduje přihlášení, platný CSRF token a aktivní členství s rolí `OWNER`
+nebo `SECONDARY_OWNER`. Při vytvoření se organizátor automaticky nepřihlašuje.
+Podrobnosti včetně validace časů a chybových odpovědí jsou v dokumentaci REST API.

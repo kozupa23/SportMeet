@@ -32,6 +32,22 @@ class ArchitectureTest
     }
 
     @Test
+    void otherModulesMustNotAccessEventInternals()
+    {
+        noClasses()
+                .that()
+                .resideOutsideOfPackage("cz.osu.sportmeet.event..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage(
+                        "cz.osu.sportmeet.event.application..",
+                        "cz.osu.sportmeet.event.domain..",
+                        "cz.osu.sportmeet.event.persistence.."
+                )
+                .check(CLASSES);
+    }
+
+    @Test
     void otherModulesMustNotAccessGroupInternals()
     {
         noClasses()
