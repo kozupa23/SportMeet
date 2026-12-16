@@ -2,24 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import './Navbar.css';
 
-/**
- * Konfigurace položek v menu "Skupina".
- * Pro přidání další možnosti stačí doplnit nový objekt do pole.
- */
-const DEFAULT_GROUP_MENU_ITEMS = [
-  { id: 'create', label: 'Založit skupinu', path: '/groups/create' },
-  { id: 'detail', label: 'Detail skupiny', path: '/groups/detail' },
-  { id: 'edit', label: 'Editovat skupinu', path: '/groups/edit' },
-  /*{ id: 'add-member', label: 'Přidat člena', path: '/groups/members/add' },
-  { id: 'remove-member', label: 'Odebrat člena', path: '/groups/members/remove' },*/
-];
-
 export default function Navbar({
   user,
   error,
   handleLogout,
   onOpenLogin,
-  groupMenuItems = DEFAULT_GROUP_MENU_ITEMS,
+  groupMenuItems,
   onSelectGroupAction,
   onNavigateHome,
   pageActions = [],
@@ -31,11 +19,16 @@ export default function Navbar({
   const groupDropdownRef = useRef(null);
   const actionsDropdownRef = useRef(null);
 
+  const resolvedGroupMenuItems = groupMenuItems ?? [
+    { id: 'create', label: t('nav.group.create'), path: '/groups/create' },
+    { id: 'detail', label: t('nav.group.detail'), path: '/groups/detail' },
+    { id: 'edit', label: t('nav.group.edit'), path: '/groups/edit' },
+  ];
+
   const isGroupMenuVisible = Boolean(user) && isGroupMenuOpen;
   const hasPageActions = Array.isArray(pageActions) && pageActions.length > 0;
   const isPageActionsVisible = hasPageActions && isPageActionsOpen;
 
-  // Zavření dropdownů při kliknutí mimo ně nebo klávesou Escape
   useEffect(() => {
     function handleClickOutside(event) {
       if (
@@ -99,10 +92,9 @@ export default function Navbar({
 
   return (
     <header className="dashboard-navbar">
-      {/* Vlevo: SportMeet + tlačítko Home + rozbalovací menu Skupina + rozbalovací menu Akce */}
       <div className="navbar-left">
         <a href="/" className="navbar-brand" onClick={handleGoHome}>
-          <h2>{t('register.brandName')}</h2>
+          <h2>{t('nav.brandName')}</h2>
         </a>
 
         <div className="navbar-nav-items">
@@ -111,7 +103,7 @@ export default function Navbar({
             className="nav-home-btn"
             onClick={handleGoHome}
           >
-            Home
+            {t('nav.home')}
           </button>
 
           {user && (
@@ -126,13 +118,13 @@ export default function Navbar({
                   setIsGroupMenuOpen((prev) => !prev);
                 }}
               >
-                <span>Skupina</span>
+                <span>{t('nav.group')}</span>
                 <span className="group-dropdown-chevron" aria-hidden="true">▾</span>
               </button>
 
               {isGroupMenuVisible && (
                 <ul className="group-dropdown-menu" role="menu">
-                  {groupMenuItems.map((item) => (
+                  {resolvedGroupMenuItems.map((item) => (
                     <li key={item.id} role="none">
                       <button
                         type="button"
@@ -162,7 +154,7 @@ export default function Navbar({
                   setIsPageActionsOpen((prev) => !prev);
                 }}
               >
-                <span>Akce</span>
+                <span>{t('nav.actions')}</span>
                 <span className="group-dropdown-chevron" aria-hidden="true">▾</span>
               </button>
 
@@ -195,7 +187,6 @@ export default function Navbar({
         </div>
       </div>
 
-      {/* Uprostřed: Chybová hláška */}
       <div className="navbar-center">
         {error ? (
           <div className="dashboard-error-banner" role="alert">
@@ -204,22 +195,23 @@ export default function Navbar({
         ) : null}
       </div>
 
-      {/* Napravo: Přihlášený uživatel + tlačítka Přihlášení / Registrace nebo Odhlášení */}
       <div className="navbar-actions">
         {user ? (
           <>
             <div className="navbar-user-card">
               <span className="user-info-single">
-                Přihlášený uživatel: <strong>{user.displayName || user.login || user.email}</strong>
+                {t('nav.loggedInAs')}{' '}
+                <strong>{user.displayName || user.login || user.email}</strong>
               </span>
             </div>
-            <button className="logout-btn-navbar" onClick={handleLogout}>
+            <button type="button" className="logout-btn-navbar" onClick={handleLogout}>
               {t('dashboard.logout')}
             </button>
           </>
         ) : (
           <>
             <button
+              type="button"
               onClick={onOpenLogin}
               className="login-nav-btn"
             >
@@ -227,6 +219,7 @@ export default function Navbar({
             </button>
 
             <button
+              type="button"
               onClick={() => window.location.assign('/register')}
               className="register-nav-btn primary"
             >

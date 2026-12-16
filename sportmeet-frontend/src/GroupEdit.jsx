@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { currentUser, login, logout } from './api/auth';
 import Navbar from './Navbar';
 import LoginForm from './LoginForm';
@@ -68,8 +69,8 @@ async function getCsrfHeaders() {
         return { [headerName]: token };
       }
     }
-  } catch {
-    // Fallback na cookie / meta tag níže
+  } catch (err) {
+    console.warn('CSRF endpoint fallback triggered:', err);
   }
 
   const fallbackToken = getCsrfToken();
@@ -97,7 +98,7 @@ async function fetchMyOwnerGroups() {
     throw new Error(
       data?.detail ||
         data?.message ||
-        'Nepodařilo se načíst seznam vašich skupin.'
+        `Failed to fetch user groups (HTTP ${response.status}).`
     );
   }
 
@@ -115,17 +116,15 @@ async function fetchGroupDetail(groupId) {
 
   if (!response.ok) {
     if (response.status === 404) {
-      throw new Error(
-        'Skupina neexistuje, je zneplatněná nebo k ní nemáte přístup.'
-      );
+      throw new Error('Group does not exist, is invalid, or you do not have access to it.');
     }
     if (response.status === 403) {
-      throw new Error('Nemáte oprávnění zobrazit nebo upravovat tuto skupinu.');
+      throw new Error('You do not have permission to view or edit this group.');
     }
     throw new Error(
       data?.detail ||
         data?.message ||
-        'Údaje skupiny se nepodařilo načíst. Zkuste to prosím znovu.'
+        `Failed to load group details (HTTP ${response.status}).`
     );
   }
 
@@ -156,7 +155,7 @@ async function patchGroupDetail(groupId, payload) {
     const error = new Error(
       serverMessage
         ? `${serverMessage} (HTTP ${response.status})`
-        : `Uložení změn se nepodařilo. Zkuste to prosím znovu. (HTTP ${response.status})`
+        : `Failed to save group changes (HTTP ${response.status}).`
     );
     error.status = response.status;
     error.data = data;
@@ -190,7 +189,7 @@ async function patchGroupValidity(groupId, payload) {
     const error = new Error(
       serverMessage
         ? `${serverMessage} (HTTP ${response.status})`
-        : `Změna platnosti skupiny se nepodařila. (HTTP ${response.status})`
+        : `Failed to update group validity (HTTP ${response.status}).`
     );
     error.status = response.status;
     error.data = data;
@@ -200,19 +199,19 @@ async function patchGroupValidity(groupId, payload) {
   return data;
 }
 
-function validateFormValues({ name, description, visibility }) {
+function validateFormValues({ name, description, visibility }, t) {
   const trimmedName = (name || '').trim();
   if (!trimmedName) {
-    return 'Název skupiny je povinný a nesmí obsahovat pouze mezery.';
+    return t('group.edit.nameRequired');
   }
   if (trimmedName.length > 100) {
-    return 'Název skupiny může mít nejvýše 100 znaků.';
+    return t('group.edit.nameMax');
   }
   if (typeof description === 'string' && description.length > 2000) {
-    return 'Popis skupiny může mít nejvýše 2000 znaků.';
+    return t('group.edit.descMax');
   }
   if (visibility !== 'PUBLIC' && visibility !== 'PRIVATE') {
-    return 'Viditelnost skupiny musí být PUBLIC nebo PRIVATE.';
+    return t('group.edit.visibilityInvalid');
   }
   return '';
 }
@@ -222,6 +221,7 @@ export default function GroupEdit({
   error: navbarError = null,
   handleLogout,
 }) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const { groupId } = useParams();
 
@@ -270,6 +270,7 @@ export default function GroupEdit({
         setAuthError('');
       })
       .catch((err) => {
+        console.error('Failed to fetch current user:', err);
         if (!active) return;
         setAuthError(err?.message || '');
       })
@@ -300,7 +301,8 @@ export default function GroupEdit({
         handleLogout();
       }
     } catch (err) {
-      setAuthError(err?.message || 'Odhlášení se nepodařilo.');
+      console.error('Failed to sign out:', err);
+      setAuthError(err?.message || 'Failed to sign out.');
     }
   }
 
@@ -320,24 +322,23 @@ export default function GroupEdit({
 
         if (detail?.myRole && detail.myRole !== 'OWNER') {
           setGroupDetail(null);
-          setPageError(
-            'Úpravu základních údajů této skupiny může provádět pouze hlavní vlastník (OWNER).'
-          );
+          setPageError(t('group.edit.ownerOnlyError'));
           return;
         }
 
         applyGroupToForm(detail);
       } catch (err) {
+        console.error('Failed to load group for edit:', err);
         if (isCancelled()) return;
         setGroupDetail(null);
-        setPageError(err?.message || 'Nepodařilo se načíst skupinu pro editaci.');
+        setPageError(err?.message || 'Failed to load group for editing.');
       } finally {
         if (!isCancelled()) {
           setLoading(false);
         }
       }
     },
-    [applyGroupToForm]
+    [applyGroupToForm, t]
   );
 
   const initOwnerGroupsFlow = useCallback(
@@ -363,9 +364,7 @@ export default function GroupEdit({
         if (groups.length === 0) {
           setGroupDetail(null);
           setIsGroupPickerOpen(false);
-          setPageError(
-            'Nemáte žádnou aktivní skupinu v roli hlavního vlastníka (OWNER), kterou byste mohli upravovat.'
-          );
+          setPageError(t('group.edit.noOwnerGroups'));
           return;
         }
 
@@ -381,15 +380,16 @@ export default function GroupEdit({
 
         setIsGroupPickerOpen(true);
       } catch (err) {
+        console.error('Failed to load owner groups:', err);
         if (isCancelled()) return;
-        setPageError(err?.message || 'Nepodařilo se načíst vaše skupiny.');
+        setPageError(err?.message || 'Failed to load user groups.');
       } finally {
         if (!isCancelled()) {
           setLoading(false);
         }
       }
     },
-    [user, groupId, loadGroupForEdit, navigate]
+    [user, groupId, loadGroupForEdit, navigate, t]
   );
 
   useEffect(() => {
@@ -450,7 +450,7 @@ export default function GroupEdit({
 
     const targetId = groupId || getGroupId(groupDetail);
     if (!targetId) {
-      setFormError('Chybí identifikátor upravované skupiny.');
+      setFormError(t('group.edit.missingId'));
       setIsValidityModalOpen(false);
       return;
     }
@@ -478,17 +478,16 @@ export default function GroupEdit({
       setIsValidityModalOpen(false);
       setSuccessMessage(
         nextValid
-          ? 'Platnost skupiny byla obnovena (skupina je nyní platná).'
-          : 'Skupina byla označena jako neplatná.'
+          ? t('group.edit.validityRestoredSuccess')
+          : t('group.edit.validityInvalidatedSuccess')
       );
     } catch (err) {
+      console.error('Failed to change group validity:', err);
       setIsValidityModalOpen(false);
       if (err?.status === 409) {
-        setConflictError(
-          'Skupina byla mezitím upravena. Změna platnosti nebyla provedena. Načtěte prosím aktuální údaje skupiny a akci zopakujte.'
-        );
+        setConflictError(t('group.edit.conflictValidity'));
       } else {
-        setFormError(err?.message || 'Změna platnosti skupiny se nepodařila.');
+        setFormError(err?.message || 'Failed to update group validity.');
       }
     } finally {
       setValiditySaving(false);
@@ -503,11 +502,11 @@ export default function GroupEdit({
 
     const targetId = groupId || getGroupId(groupDetail);
     if (!targetId) {
-      setFormError('Chybí identifikátor upravované skupiny.');
+      setFormError(t('group.edit.missingId'));
       return;
     }
 
-    const validationMessage = validateFormValues({ name, description, visibility });
+    const validationMessage = validateFormValues({ name, description, visibility }, t);
     if (validationMessage) {
       setFormError(validationMessage);
       return;
@@ -538,14 +537,13 @@ export default function GroupEdit({
         });
       }
 
-      setSuccessMessage('Údaje skupiny byly úspěšně uloženy.');
+      setSuccessMessage(t('group.edit.savedSuccess'));
     } catch (err) {
+      console.error('Failed to save group changes:', err);
       if (err?.status === 409) {
-        setConflictError(
-          'Skupina byla mezitím upravena. Vaše změny nebyly uloženy, aby nedošlo k přepsání novějších dat. Načtěte prosím aktuální údaje skupiny a úpravu zopakujte.'
-        );
+        setConflictError(t('group.edit.conflictSave'));
       } else {
-        setFormError(err?.message || 'Uložení změn se nepodařilo.');
+        setFormError(err?.message || 'Failed to save group changes.');
       }
     } finally {
       setSaving(false);
@@ -567,7 +565,7 @@ export default function GroupEdit({
 
     setFormError('');
     setConflictError('');
-    setSuccessMessage('Člen byl úspěšně přidán do skupiny.');
+    setSuccessMessage(t('group.edit.memberAddedSuccess'));
   };
 
   const activeGroupId = groupId || getGroupId(groupDetail);
@@ -581,7 +579,7 @@ export default function GroupEdit({
     const actions = [
       {
         id: 'switch-owner-group',
-        label: 'Vybrat jinou skupinu',
+        label: t('group.edit.switchGroup'),
         testId: 'switch-owner-group-btn',
         disabled: isBusy,
         onClick: handleOpenGroupSwitcher,
@@ -591,7 +589,7 @@ export default function GroupEdit({
     if (activeGroupId) {
       actions.push({
         id: 'back-to-detail',
-        label: 'Zpět na detail skupiny',
+        label: t('group.edit.backToDetail'),
         testId: 'group-edit-detail-btn',
         disabled: isBusy,
         onClick: () => navigate(`/groups/${activeGroupId}`),
@@ -601,7 +599,7 @@ export default function GroupEdit({
     if (isOwner && currentValid) {
       actions.push({
         id: 'add-member',
-        label: 'Přidat člena',
+        label: t('group.edit.addMember'),
         testId: 'group-edit-add-member-btn',
         disabled: isBusy,
         onClick: () => {
@@ -615,7 +613,7 @@ export default function GroupEdit({
     if (isOwner) {
       actions.push({
         id: 'toggle-validity',
-        label: 'Změnit platnost skupiny',
+        label: t('group.edit.toggleValidity'),
         testId: 'toggle-group-validity-btn',
         danger: true,
         disabled: isBusy,
@@ -632,6 +630,7 @@ export default function GroupEdit({
     isBusy,
     navigate,
     handleOpenGroupSwitcher,
+    t,
   ]);
 
   return (
@@ -649,19 +648,19 @@ export default function GroupEdit({
           {authLoading || loading ? (
             <div className="group-detail-card">
               <div className="group-detail-state" role="status" data-testid="group-edit-loading">
-                Načítám údaje...
+                {t('common.loading')}
               </div>
             </div>
           ) : !user ? (
             <div className="group-detail-card">
               <div className="group-detail-notice" role="status">
-                <p>Pro úpravu skupiny se prosím přihlaste.</p>
+                <p>{t('group.edit.loginRequired')}</p>
                 <button
                   type="button"
                   className="primary-action-btn group-detail-primary-btn"
                   onClick={() => setIsLoginOpen(true)}
                 >
-                  Přihlásit se
+                  {t('common.signIn')}
                 </button>
               </div>
             </div>
@@ -676,7 +675,7 @@ export default function GroupEdit({
                       className="secondary-action-btn"
                       onClick={() => setIsGroupPickerOpen(true)}
                     >
-                      Vybrat jinou skupinu
+                      {t('group.edit.switchGroup')}
                     </button>
                   )}
                   <button
@@ -684,7 +683,7 @@ export default function GroupEdit({
                     className="secondary-action-btn"
                     onClick={() => navigate('/')}
                   >
-                    Zpět na přehled
+                    {t('common.backToDashboard')}
                   </button>
                 </div>
               </div>
@@ -697,13 +696,11 @@ export default function GroupEdit({
                   {!currentValid && (
                     <span className="group-invalid-badge" data-testid="group-invalid-label">
                       {' '}
-                      (Neplatná)
+                      {t('group.edit.invalidBadge')}
                     </span>
                   )}
                 </h1>
-                <p className="group-visibility-text">
-                  Upravte základní údaje skupiny. Změny se projeví po uložení.
-                </p>
+                <p className="group-visibility-text">{t('group.edit.subtitle')}</p>
               </div>
 
               <div className="group-detail-card">
@@ -729,7 +726,7 @@ export default function GroupEdit({
                         disabled={isBusy}
                         data-testid="reload-latest-group-btn"
                       >
-                        Načíst aktuální údaje
+                        {t('group.edit.reloadLatest')}
                       </button>
                     </div>
                   )}
@@ -741,7 +738,7 @@ export default function GroupEdit({
                   )}
 
                   <div className="group-edit-field">
-                    <label htmlFor="group-edit-name">Název skupiny *</label>
+                    <label htmlFor="group-edit-name">{t('group.edit.nameLabel')}</label>
                     <input
                       id="group-edit-name"
                       type="text"
@@ -755,21 +752,21 @@ export default function GroupEdit({
                   </div>
 
                   <div className="group-edit-field">
-                    <label htmlFor="group-edit-description">Popis skupiny</label>
+                    <label htmlFor="group-edit-description">{t('group.edit.descriptionLabel')}</label>
                     <textarea
                       id="group-edit-description"
                       rows={5}
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
                       maxLength={2000}
-                      placeholder="Nepovinný popis skupiny..."
+                      placeholder={t('group.edit.descriptionPlaceholder')}
                       disabled={isBusy}
                       data-testid="group-edit-description-input"
                     />
                   </div>
 
                   <div className="group-edit-field">
-                    <label htmlFor="group-edit-visibility">Viditelnost skupiny</label>
+                    <label htmlFor="group-edit-visibility">{t('group.edit.visibilityLabel')}</label>
                     <select
                       id="group-edit-visibility"
                       value={visibility}
@@ -777,8 +774,8 @@ export default function GroupEdit({
                       disabled={isBusy}
                       data-testid="group-edit-visibility-select"
                     >
-                      <option value="PUBLIC">Veřejná (PUBLIC)</option>
-                      <option value="PRIVATE">Soukromá (PRIVATE)</option>
+                      <option value="PUBLIC">{t('group.edit.visibilityPublic')}</option>
+                      <option value="PRIVATE">{t('group.edit.visibilityPrivate')}</option>
                     </select>
                   </div>
 
@@ -789,7 +786,7 @@ export default function GroupEdit({
                       disabled={isBusy}
                       data-testid="group-edit-submit-btn"
                     >
-                      {saving ? 'Ukládám...' : 'Uložit změny'}
+                      {saving ? t('common.saving') : t('group.edit.saveChanges')}
                     </button>
                   </div>
                 </form>
@@ -821,12 +818,14 @@ export default function GroupEdit({
           <div className="group-modal-card">
             <div className="group-modal-header">
               <h3 id="group-validity-modal-title">
-                {currentValid ? 'Zneplatnění skupiny' : 'Opětovná aktivace skupiny'}
+                {currentValid
+                  ? t('group.edit.validityModalTitleInvalid')
+                  : t('group.edit.validityModalTitleActivate')}
               </h3>
               <button
                 type="button"
                 className="group-modal-close"
-                aria-label="Zavřít modální okno"
+                aria-label={t('common.closeModal')}
                 onClick={() => setIsValidityModalOpen(false)}
                 disabled={validitySaving}
               >
@@ -836,14 +835,15 @@ export default function GroupEdit({
 
             {currentValid ? (
               <p className="group-modal-subtitle">
-                Opravdu chcete zneplatnit skupinu <strong>{groupDetail.name}</strong>? Ostatním
-                uživatelům bude znemožněno běžné používání skupiny a navazujících
-                funkcí. Historická data zůstanou zachována a jednotlivé akce se nezruší.
+                {t('group.edit.validityConfirmInvalidDescPrefix')}{' '}
+                <strong>{groupDetail.name}</strong>
+                {t('group.edit.validityConfirmInvalidDescSuffix')}
               </p>
             ) : (
               <p className="group-modal-subtitle">
-                Opravdu chcete obnovit platnost skupiny <strong>{groupDetail.name}</strong>? Po
-                potvrzení bude skupina opět platná a běžné funkce skupiny budou zpřístupněny.
+                {t('group.edit.validityConfirmActivateDescPrefix')}{' '}
+                <strong>{groupDetail.name}</strong>
+                {t('group.edit.validityConfirmActivateDescSuffix')}
               </p>
             )}
 
@@ -854,7 +854,7 @@ export default function GroupEdit({
                 onClick={() => setIsValidityModalOpen(false)}
                 disabled={validitySaving}
               >
-                Zrušit
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -864,10 +864,10 @@ export default function GroupEdit({
                 data-testid="confirm-group-validity-btn"
               >
                 {validitySaving
-                  ? 'Ukládám...'
+                  ? t('common.saving')
                   : currentValid
-                    ? 'Potvrdit zneplatnění'
-                    : 'Potvrdit aktivaci'}
+                    ? t('group.edit.confirmInvalidateBtn')
+                    : t('group.edit.confirmActivateBtn')}
               </button>
             </div>
           </div>
@@ -884,20 +884,18 @@ export default function GroupEdit({
         >
           <div className="group-modal-card">
             <div className="group-modal-header">
-              <h3 id="group-edit-picker-title">Vyberte skupinu k editaci</h3>
+              <h3 id="group-edit-picker-title">{t('group.edit.pickerTitle')}</h3>
               <button
                 type="button"
                 className="group-modal-close"
-                aria-label="Zavřít modální okno"
+                aria-label={t('common.closeModal')}
                 onClick={handleCloseGroupPicker}
               >
                 ×
               </button>
             </div>
 
-            <p className="group-modal-subtitle">
-              Jste hlavním vlastníkem více skupin. Vyberte skupinu, kterou chcete upravit:
-            </p>
+            <p className="group-modal-subtitle">{t('group.edit.pickerSubtitle')}</p>
 
             <ul className="group-picker-list" data-testid="group-edit-picker-list">
               {ownerGroups.map((group) => {

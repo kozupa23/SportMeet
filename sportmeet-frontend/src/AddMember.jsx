@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 function parseJsonSafely(rawText) {
   if (!rawText) return null;
@@ -40,8 +41,8 @@ async function getCsrfHeaders() {
         return { [headerName]: token };
       }
     }
-  } catch {
-    // Fallback na meta tag nebo cookie
+  } catch (err) {
+    console.warn('CSRF endpoint fallback triggered:', err);
   }
 
   const fallbackToken = getCsrfTokenFallback();
@@ -73,22 +74,22 @@ async function postAddGroupMember(groupId, payload) {
       data?.error ||
       (rawText && rawText.length < 300 ? rawText : '');
 
-    let friendlyMessage =
-      serverMessage || `Přidání člena se nepodařilo. (HTTP ${response.status})`;
+    let errorMessage =
+      serverMessage || `Failed to add group member (HTTP ${response.status}).`;
 
     if (response.status === 403) {
-      friendlyMessage = 'Nemáte oprávnění přidávat členy do této skupiny.';
+      errorMessage = 'You do not have permission to add members to this group.';
     } else if (response.status === 404) {
-      friendlyMessage =
+      errorMessage =
         serverMessage ||
-        'Skupina neexistuje nebo uživatel se zadaným loginem neexistuje či není aktivní.';
+        'Group does not exist or the user with the given login does not exist or is inactive.';
     } else if (response.status === 409) {
-      friendlyMessage =
+      errorMessage =
         serverMessage ||
-        'Uživatel už je aktivním členem skupiny nebo došlo ke souběžné změně skupiny.';
+        'User is already an active member of the group or a concurrent group update occurred.';
     }
 
-    const error = new Error(friendlyMessage);
+    const error = new Error(errorMessage);
     error.status = response.status;
     error.data = data;
     throw error;
@@ -105,6 +106,8 @@ export default function AddMember({
   onClose,
   onMemberAdded,
 }) {
+  const { t } = useTranslation();
+
   const [loginInput, setLoginInput] = useState('');
   const [emailInput, setEmailInput] = useState('');
   const [pendingCandidate, setPendingCandidate] = useState(null);
@@ -139,12 +142,12 @@ export default function AddMember({
     const trimmedEmail = emailInput.trim();
 
     if (!trimmedLogin) {
-      setFormError('Zadejte uživatelské jméno (login) uživatele.');
+      setFormError(t('group.addMember.loginRequired'));
       return;
     }
 
     if (!trimmedEmail) {
-      setFormError('Zadejte e-mail uživatele.');
+      setFormError(t('group.addMember.emailRequired'));
       return;
     }
 
@@ -152,7 +155,7 @@ export default function AddMember({
       (m) => m?.login && String(m.login).trim().toLowerCase() === trimmedLogin.toLowerCase()
     );
     if (alreadyMember) {
-      setFormError('Tento uživatel je již aktivním členem skupiny.');
+      setFormError(t('group.addMember.alreadyMember'));
       return;
     }
 
@@ -168,13 +171,13 @@ export default function AddMember({
     setFormError('');
 
     if (!groupId) {
-      setFormError('Chybí identifikátor skupiny.');
+      setFormError(t('group.addMember.missingGroupId'));
       return;
     }
 
     setSubmitting(true);
     try {
-      // Backend přidává člena podle loginu; e-mail neposíláme, aby nevznikl konflikt s neznámým polem DTO
+      // Backend adds member by login; email is omitted to avoid unknown DTO field conflicts
       const updatedGroupDetail = await postAddGroupMember(groupId, {
         login: pendingCandidate.login,
       });
@@ -190,7 +193,8 @@ export default function AddMember({
         onClose();
       }
     } catch (err) {
-      setFormError(err?.message || 'Přidání člena se nepodařilo.');
+      console.error('Failed to add group member:', err);
+      setFormError(err?.message || 'Failed to add group member.');
     } finally {
       setSubmitting(false);
     }
@@ -207,12 +211,12 @@ export default function AddMember({
       <div className="group-modal-card">
         <div className="group-modal-header">
           <h3 id="add-member-modal-title">
-            {pendingCandidate ? 'Potvrzení přidání člena' : 'Přidat člena'}
+            {pendingCandidate ? t('group.addMember.confirmTitle') : t('group.addMember.title')}
           </h3>
           <button
             type="button"
             className="group-modal-close"
-            aria-label="Zavřít modální okno"
+            aria-label={t('common.closeModal')}
             onClick={handleClose}
             disabled={submitting}
           >
@@ -233,31 +237,30 @@ export default function AddMember({
         {!pendingCandidate ? (
           <form onSubmit={handlePrepareConfirmation} noValidate>
             <p className="group-modal-subtitle">
-              Zadejte údaje registrovaného uživatele s platným účtem pro skupinu{' '}
-              <strong>{groupName}</strong>:
+              {t('group.addMember.subtitlePrefix')} <strong>{groupName}</strong>:
             </p>
 
             <div className="group-edit-field">
-              <label htmlFor="add-member-login">Uživatelské jméno (login) *</label>
+              <label htmlFor="add-member-login">{t('group.addMember.loginLabel')}</label>
               <input
                 id="add-member-login"
                 type="text"
                 value={loginInput}
                 onChange={(e) => setLoginInput(e.target.value)}
-                placeholder="např. jan.novak"
+                placeholder={t('group.addMember.loginPlaceholder')}
                 disabled={submitting}
                 data-testid="add-member-login-input"
               />
             </div>
 
             <div className="group-edit-field">
-              <label htmlFor="add-member-email">E-mail *</label>
+              <label htmlFor="add-member-email">{t('group.addMember.emailLabel')}</label>
               <input
                 id="add-member-email"
                 type="email"
                 value={emailInput}
                 onChange={(e) => setEmailInput(e.target.value)}
-                placeholder="např. jan.novak@domena.cz"
+                placeholder={t('group.addMember.emailPlaceholder')}
                 disabled={submitting}
                 data-testid="add-member-email-input"
               />
@@ -270,7 +273,7 @@ export default function AddMember({
                 onClick={handleClose}
                 disabled={submitting}
               >
-                Zrušit
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
@@ -278,18 +281,17 @@ export default function AddMember({
                 disabled={submitting}
                 data-testid="prepare-add-member-btn"
               >
-                Pokračovat
+                {t('group.addMember.continue')}
               </button>
             </div>
           </form>
         ) : (
           <>
             <p className="group-modal-subtitle" data-testid="add-member-confirmation-text">
-              Opravdu chcete přidat uživatele s loginem{' '}
-              <strong>{pendingCandidate.login}</strong> (e-mail:{' '}
-              <strong>{pendingCandidate.email}</strong>) do skupiny{' '}
-              <strong>{groupName}</strong>? Po potvrzení získá roli{' '}
-              <strong>MEMBER</strong>.
+              {t('group.addMember.confirmTextPrefix')} <strong>{pendingCandidate.login}</strong> (
+              {t('group.addMember.confirmTextEmailLabel')} <strong>{pendingCandidate.email}</strong>){' '}
+              {t('group.addMember.confirmTextGroupPreposition')} <strong>{groupName}</strong>
+              {t('group.addMember.confirmTextSuffix')} <strong>MEMBER</strong>.
             </p>
 
             <div className="group-validity-modal-actions">
@@ -303,7 +305,7 @@ export default function AddMember({
                   setPendingCandidate(null);
                 }}
               >
-                Zpět
+                {t('group.addMember.back')}
               </button>
               <button
                 type="button"
@@ -312,7 +314,7 @@ export default function AddMember({
                 data-testid="confirm-add-member-btn"
                 onClick={handleConfirmAdd}
               >
-                {submitting ? 'Přidávám...' : 'Potvrdit přidání'}
+                {submitting ? t('group.addMember.submitting') : t('group.addMember.confirmAdd')}
               </button>
             </div>
           </>

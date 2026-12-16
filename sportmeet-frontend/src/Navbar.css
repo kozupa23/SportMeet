@@ -1,14 +1,14 @@
-/* --- HORNÍ LIŠTA (NAVBAR) --- */
 .dashboard-navbar {
   width: 100%;
-  height: 50px;
-  background-color: #eef7f1;
-  border-bottom: 1px solid #E2E8F0;
+  min-height: 58px;
+  background-color: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 40px;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+  padding: 8px clamp(20px, 4vw, 64px);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   position: sticky;
   top: 0;
   z-index: 100;
@@ -24,22 +24,21 @@
   display: flex;
   align-items: center;
   cursor: pointer;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.18s ease;
 }
 
 .navbar-brand:hover {
-  opacity: 0.8;
+  opacity: 0.82;
 }
 
 .navbar-brand h2 {
   font-size: 1.2rem;
-  font-weight: 750;
-  color: #1B4332;
+  font-weight: 800;
+  color: var(--accent-primary-hover, #1b4332);
   margin: 0;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.025em;
 }
 
-/* Střední část lišty (chybová hláška) */
 .navbar-center {
   display: flex;
   align-items: center;
@@ -48,70 +47,53 @@
   padding: 0 20px;
 }
 
-.navbar-profile-msg {
-  background-color: #FEF2F2;
-  border: 1px solid #FECACA;
-  color: #DC2626;
-  padding: 6px 12px;
-  border-radius: 12px;
-  font-size: 0.7rem;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .navbar-left {
   display: flex;
   align-items: center;
-  gap: 128px;
+  gap: 36px;
 }
 
 .navbar-nav-items {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 .nav-home-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #1B4332;
+  padding: 7px 13px;
+  font-size: 0.84rem;
+  font-weight: 650;
+  color: var(--text-main, #18221e);
   background-color: transparent;
   border: none;
-  border-radius: 10px;
-  box-shadow: none;
+  border-radius: var(--radius-sm, 10px);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 
 .nav-home-btn:hover {
-  background-color: #F0FDF4;
-  color: #2D6A4F;
+  background-color: var(--bg-soft, #eaf6ee);
+  color: var(--accent-primary, #2d6a4f);
 }
 
 .dashboard-error-banner {
-  background-color: #FEF2F2;
-  border: 1px solid #FECACA;
-  color: #DC2626;
-  padding: 2px 12px;
-  border-radius: 12px;
-  font-size: 0.7rem;
-  display: flex;
+  background-color: var(--danger-bg, #fef2f2);
+  border: 1px solid var(--danger-border, #fecaca);
+  color: var(--danger-text, #dc2626);
+  padding: 6px 14px;
+  border-radius: var(--radius-sm, 10px);
+  font-size: 0.82rem;
+  font-weight: 500;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  width: auto;
 }
 
 .navbar-user-card {
-  background-color: transparent;
-  padding: 0;
-  border-radius: 0;
-  border: none;
   display: flex;
   align-items: center;
   max-width: 100%;
@@ -119,9 +101,9 @@
 }
 
 .user-info-single {
-  font-size: 0.78rem;
+  font-size: 0.84rem;
   font-weight: 500;
-  color: #1B4332;
+  color: var(--text-muted, #52606d);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -129,90 +111,85 @@
 
 .user-info-single strong {
   font-weight: 700;
-  color: #1B4332;
+  color: var(--text-main, #18221e);
 }
 
-/* Pravá část lišty s tlačítky */
 .navbar-actions {
   display: flex;
   align-items: center;
   gap: 10px;
 }
 
-/* 🟢 TLAČÍTKO PŘIHLÁŠENÍ (zde můžete nezávisle upravit výšku/velikost) */
 .login-nav-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
-  font-size: 0.75rem;
-  border-radius: 10px;
-  color: #1B4332;
+  padding: 7px 14px;
+  font-size: 0.82rem;
+  border-radius: var(--radius-sm, 10px);
+  color: var(--text-main, #18221e);
   text-decoration: none;
-  font-weight: 600;
-  background: transparent;
+  font-weight: 650;
+  background-color: var(--bg-card, #ffffff);
   cursor: pointer;
-  border: 1px solid #E2E8F0;
-  transition: all 0.2s ease;
+  border: 1px solid var(--border-color, #e2e8f0);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 .login-nav-btn:hover {
-  background-color: #F0FDF4;
-  color: #2D6A4F;
-  border-color: #B7E4C7;
+  background-color: var(--bg-soft, #eaf6ee);
+  color: var(--accent-primary, #2d6a4f);
+  border-color: var(--accent-soft-border, #b7e4c7);
 }
 
-/* 🟢 TLAČÍTKO REGISTRACE (zůstane nezměněné/větší) */
 .register-nav-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
-  font-size: 0.75rem;
-  border-radius: 10px;
+  padding: 7px 14px;
+  font-size: 0.82rem;
+  border-radius: var(--radius-sm, 10px);
   text-decoration: none;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
-  border: 1px solid #2D6A4F;
-  transition: all 0.2s ease;
-  background-color: #2D6A4F;
-  color: #FFFFFF;
+  border: 1px solid var(--accent-primary, #2d6a4f);
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+  background-color: var(--accent-primary, #2d6a4f);
+  color: #ffffff;
 }
 
 .register-nav-btn:hover {
-  background-color: #1B4332;
+  background-color: var(--accent-primary-hover, #1b4332);
+  border-color: var(--accent-primary-hover, #1b4332);
 }
 
 .logout-btn-navbar {
-  background: transparent;
-  border: 1px solid #E2E8F0;
-  color: #DC2626;
-  padding: 8px 14px;
-  border-radius: 10px;
-  font-size: 0.85rem;
-  font-weight: 600;
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  color: var(--danger-text, #dc2626);
+  padding: 7px 14px;
+  border-radius: var(--radius-sm, 10px);
+  font-size: 0.82rem;
+  font-weight: 650;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
 }
 
 .logout-btn-navbar:hover {
-  background-color: #FEF2F2;
-  border-color: #FECACA;
+  background-color: var(--danger-bg, #fef2f2);
+  border-color: var(--danger-border, #fecaca);
 }
 
-/* --- RESPONZIVITA PRO MENŠÍ OBRAZOVKY --- */
 @media (max-width: 1000px) {
   .dashboard-navbar {
-    padding: 0 20px;
-    height: auto;
+    padding: 12px 20px;
     flex-wrap: wrap;
     gap: 12px;
-    padding-top: 12px;
-    padding-bottom: 12px;
   }
 
   .navbar-left {
-    gap: 24px;
+    gap: 20px;
+    flex-wrap: wrap;
   }
 }
 
@@ -221,30 +198,29 @@
 }
 
 .group-dropdown-trigger {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #1B4332;
+  padding: 7px 13px;
+  font-size: 0.84rem;
+  font-weight: 650;
+  color: var(--text-main, #18221e);
   background-color: transparent;
   border: none;
-  border-radius: 10px;
-  box-shadow: none;
+  border-radius: var(--radius-sm, 10px);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 
 .group-dropdown-trigger:hover,
 .group-dropdown-trigger.open {
-  background-color: #F0FDF4;
-  color: #2D6A4F;
+  background-color: var(--bg-soft, #eaf6ee);
+  color: var(--accent-primary, #2d6a4f);
 }
 
 .group-dropdown-chevron {
-  font-size: 0.7rem;
-  transition: transform 0.2s ease;
+  font-size: 0.72rem;
+  transition: transform 0.18s ease;
 }
 
 .group-dropdown-trigger.open .group-dropdown-chevron {
@@ -255,43 +231,44 @@
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  min-width: 195px;
+  min-width: 205px;
   margin: 0;
   padding: 6px;
   list-style: none;
-  background-color: #ffffff;
-  border: 1px solid #E2E8F0;
-  border-radius: 12px;
-  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -2px rgba(0, 0, 0, 0.04);
+  background-color: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: var(--radius-md, 16px);
+  box-shadow: var(--shadow-md, 0 18px 36px -12px rgba(15, 23, 42, 0.14));
   z-index: 200;
 }
 
 .group-dropdown-item {
   width: 100%;
   text-align: left;
-  padding: 8px 12px;
-  font-size: 0.8rem;
-  font-weight: 500;
-  color: #1B4332;
+  padding: 9px 12px;
+  font-size: 0.85rem;
+  font-weight: 550;
+  color: var(--text-main, #18221e);
   background: transparent;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-sm, 10px);
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.group-dropdown-item:hover {
-  background-color: #eef7f1;
-  color: #2D6A4F;
-  font-weight: 600;
+.group-dropdown-item:hover:not(:disabled) {
+  background-color: var(--bg-soft, #eaf6ee);
+  color: var(--accent-primary, #2d6a4f);
+  font-weight: 650;
 }
+
 .group-dropdown-item--danger {
-  color: #DC2626;
+  color: var(--danger-text, #dc2626);
 }
 
 .group-dropdown-item--danger:hover:not(:disabled) {
-  background-color: #FEF2F2;
-  color: #B91C1C;
+  background-color: var(--danger-bg, #fef2f2);
+  color: #b91c1c;
 }
 
 .group-dropdown-item:disabled {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { currentUser, logout, login } from './api/auth';
 import Navbar from './Navbar';
 import LoginForm from './LoginForm';
@@ -13,12 +14,12 @@ async function getCsrfHeaders() {
   });
 
   if (!csrfResponse.ok) {
-    throw new Error('Nepodařilo se načíst CSRF token.');
+    throw new Error('Failed to fetch CSRF token.');
   }
 
   const { headerName, token } = await csrfResponse.json();
   if (!headerName || !token) {
-    throw new Error('Server vrátil neplatný CSRF token.');
+    throw new Error('Server returned an invalid CSRF token.');
   }
 
   return { [headerName]: token };
@@ -50,25 +51,25 @@ async function createGroup({ name, description, visibility }) {
       data?.detail ||
       data?.message ||
       data?.error ||
-      'Skupinu se nepodařilo vytvořit. Zkontrolujte zadané údaje nebo zkuste akci později.';
+      `Failed to create group (HTTP ${response.status}).`;
     throw new Error(message);
   }
 
   return data;
 }
 
-function validateGroupForm(formData) {
+function validateGroupForm(formData, t) {
   const errors = {};
   const trimmedName = formData.name.trim();
 
   if (!trimmedName) {
-    errors.name = 'Název skupiny je povinný a nesmí být prázdný.';
+    errors.name = t('group.create.nameRequired');
   } else if (trimmedName.length > MAX_NAME_LENGTH) {
-    errors.name = `Název skupiny může mít maximálně ${MAX_NAME_LENGTH} znaků.`;
+    errors.name = t('group.create.nameMaxLength', { max: MAX_NAME_LENGTH });
   }
 
   if (!['PUBLIC', 'PRIVATE'].includes(formData.visibility)) {
-    errors.visibility = 'Vyberte platnou viditelnost skupiny (PUBLIC nebo PRIVATE).';
+    errors.visibility = t('group.create.visibilityInvalid');
   }
 
   return errors;
@@ -80,9 +81,9 @@ export default function CreateGroupForm({
   handleLogout,
   onGroupCreated,
 }) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
 
-  // 1. PRVNÍ KÓD: načtení přihlášeného uživatele a odhlášení na této stránce
   const [user, setUser] = useState(initialUser);
   const [authError, setAuthError] = useState(navbarError || '');
 
@@ -93,6 +94,7 @@ export default function CreateGroupForm({
         if (active) setUser(loggedUser);
       })
       .catch((err) => {
+        console.error('Failed to fetch current user:', err);
         if (active) setAuthError(err?.message || '');
       });
     return () => {
@@ -109,7 +111,8 @@ export default function CreateGroupForm({
         handleLogout();
       }
     } catch (err) {
-      setAuthError(err?.message || 'Odhlášení se nepodařilo.');
+      console.error('Failed to sign out:', err);
+      setAuthError(err?.message || 'Failed to sign out.');
     }
   }
 
@@ -124,7 +127,7 @@ export default function CreateGroupForm({
   const [createdGroup, setCreatedGroup] = useState(null);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
 
-  const fieldErrors = validateGroupForm(formData);
+  const fieldErrors = validateGroupForm(formData, t);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -145,7 +148,7 @@ export default function CreateGroupForm({
     setTouched({ name: true, description: true, visibility: true });
 
     if (!user) {
-      setSubmitError('Pro založení sportovní skupiny musíte být přihlášeni.');
+      setSubmitError(t('group.create.loginRequiredSubmit'));
       return;
     }
 
@@ -156,18 +159,19 @@ export default function CreateGroupForm({
     setPending(true);
     try {
       const result = await createGroup(formData);
-      setCreatedGroup(result ?? {
-        name: formData.name.trim(),
-        visibility: formData.visibility,
-      });
+      setCreatedGroup(
+        result ?? {
+          name: formData.name.trim(),
+          visibility: formData.visibility,
+        }
+      );
 
       if (typeof onGroupCreated === 'function') {
         onGroupCreated(result);
       }
     } catch (err) {
-      setSubmitError(
-        err?.message || 'Při vytváření skupiny došlo k neočekávané chybě.'
-      );
+      console.error('Failed to create group:', err);
+      setSubmitError(err?.message || t('common.unexpectedError'));
     } finally {
       setPending(false);
     }
@@ -196,10 +200,11 @@ export default function CreateGroupForm({
           {createdGroup ? (
             <div className="group-success-screen" data-testid="group-created-confirmation">
               <div className="group-success-icon" aria-hidden="true">✓</div>
-              <h2>Skupina byla založena</h2>
+              <h2>{t('group.create.successTitle')}</h2>
               <p className="subtitle">
-                Sportovní skupina <strong>{createdGroup.name || formData.name.trim()}</strong> je nyní
-                aktivní a jste jejím hlavním vlastníkem (OWNER).
+                {t('group.create.successDescPrefix')}{' '}
+                <strong>{createdGroup.name || formData.name.trim()}</strong>{' '}
+                {t('group.create.successDescSuffix')}
               </p>
 
               <button
@@ -208,7 +213,7 @@ export default function CreateGroupForm({
                 onClick={handleGoToDetail}
                 data-testid="go-to-group-detail-btn"
               >
-                Přejít na detail skupiny
+                {t('group.create.goToDetail')}
               </button>
 
               <div className="group-success-secondary-actions">
@@ -221,26 +226,25 @@ export default function CreateGroupForm({
                     setFormData({ name: '', description: '', visibility: 'PUBLIC' });
                   }}
                 >
-                  Založit další skupinu
+                  {t('group.create.createAnother')}
                 </button>
               </div>
             </div>
           ) : (
             <>
-              <h2>Založit sportovní skupinu</h2>
-              <p className="subtitle">
-                Vyplňte základní údaje nové skupiny. Po vytvoření se automaticky stanete jejím správcem.
-              </p>
+              <span className="auth-eyebrow">{t('group.create.eyebrow')}</span>
+              <h2>{t('group.create.title')}</h2>
+              <p className="subtitle">{t('group.create.subtitle')}</p>
 
               {!user && (
                 <div className="group-auth-notice" role="status">
-                  <span>Pro založení skupiny je nutné přihlášení.</span>
+                  <span>{t('group.create.loginRequiredNotice')}</span>
                   <button
                     type="button"
                     className="group-inline-link-btn"
                     onClick={() => setIsLoginOpen(true)}
                   >
-                    Přihlásit se
+                    {t('common.signIn')}
                   </button>
                 </div>
               )}
@@ -249,13 +253,13 @@ export default function CreateGroupForm({
 
               <form noValidate onSubmit={handleSubmit} data-testid="create-group-form">
                 <div className="form-group">
-                  <label htmlFor="group-name">Název skupiny *</label>
+                  <label htmlFor="group-name">{t('group.create.nameLabel')}</label>
                   <input
                     id="group-name"
                     type="text"
                     name="name"
                     maxLength={MAX_NAME_LENGTH}
-                    placeholder="Např. Úterní běhání v parku"
+                    placeholder={t('group.create.namePlaceholder')}
                     value={formData.name}
                     onBlur={handleBlur}
                     onChange={handleChange}
@@ -272,12 +276,12 @@ export default function CreateGroupForm({
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="group-description">Popis skupiny (nepovinné)</label>
+                  <label htmlFor="group-description">{t('group.create.descriptionLabel')}</label>
                   <textarea
                     id="group-description"
                     name="description"
                     rows={4}
-                    placeholder="Krátký popis zaměření skupiny, úrovně nebo místa setkávání..."
+                    placeholder={t('group.create.descriptionPlaceholder')}
                     value={formData.description}
                     onBlur={handleBlur}
                     onChange={handleChange}
@@ -285,14 +289,18 @@ export default function CreateGroupForm({
                     data-testid="input-group-description"
                   />
                   <small className="group-field-help" id="group-description-help">
-                    Nepovinný údaj – můžete ho kdykoliv doplnit nebo upravit později.
+                    {t('group.create.descriptionHelp')}
                   </small>
                 </div>
 
                 <div className="form-group">
-                  <span className="group-fieldset-label">Viditelnost skupiny *</span>
+                  <span className="group-fieldset-label">{t('group.create.visibilityLabel')}</span>
 
-                  <div className="group-visibility-options" role="radiogroup" aria-label="Viditelnost skupiny">
+                  <div
+                    className="group-visibility-options"
+                    role="radiogroup"
+                    aria-label={t('group.create.visibilityLabel')}
+                  >
                     <label
                       className={`group-visibility-option ${
                         formData.visibility === 'PUBLIC' ? 'selected' : ''
@@ -308,10 +316,8 @@ export default function CreateGroupForm({
                         data-testid="radio-visibility-public"
                       />
                       <span className="group-visibility-content">
-                        <strong>PUBLIC (Veřejná)</strong>
-                        <small>
-                          Skupina a její základní informace jsou viditelné v přehledu skupin.
-                        </small>
+                        <strong>{t('group.create.visibilityPublicTitle')}</strong>
+                        <small>{t('group.create.visibilityPublicDesc')}</small>
                       </span>
                     </label>
 
@@ -330,10 +336,8 @@ export default function CreateGroupForm({
                         data-testid="radio-visibility-private"
                       />
                       <span className="group-visibility-content">
-                        <strong>PRIVATE (Soukromá)</strong>
-                        <small>
-                          Skupina není automaticky zpřístupněna neoprávněným uživatelům.
-                        </small>
+                        <strong>{t('group.create.visibilityPrivateTitle')}</strong>
+                        <small>{t('group.create.visibilityPrivateDesc')}</small>
                       </span>
                     </label>
                   </div>
@@ -351,7 +355,7 @@ export default function CreateGroupForm({
                   disabled={pending || !user}
                   data-testid="submit-create-group-btn"
                 >
-                  {pending ? 'Vytvářím skupinu...' : 'Založit skupinu'}
+                  {pending ? t('group.create.submitting') : t('group.create.submit')}
                 </button>
               </form>
 
@@ -361,7 +365,7 @@ export default function CreateGroupForm({
                   onClick={() => navigate('/')}
                   data-testid="cancel-create-group-btn"
                 >
-                  Zpět na přehled
+                  {t('common.backToDashboard')}
                 </button>
               </div>
             </>
@@ -369,7 +373,6 @@ export default function CreateGroupForm({
         </div>
       </main>
 
-      {/* 2. DRUHÝ KÓD: aktualizace uživatele po přihlášení přes modální okno */}
       <LoginForm
         isOpen={isLoginOpen}
         onClose={() => setIsLoginOpen(false)}

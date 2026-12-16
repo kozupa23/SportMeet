@@ -11,23 +11,12 @@ function App() {
     <Router>
       <div className="App">
         <Routes>
-          {/* Hlavní stránka s dlaždicemi (rozcestník) */}
           <Route path="/" element={<Dashboard />} />
-          
-          {/* Stránka s vaším registračním formulářem */}
           <Route path="/register" element={<RegisterForm />} />
-          
-          {/* Případně sem můžete v budoucnu přidat přihlášení: */}
           <Route path="/login" element={<LoginForm />} />
-
-          {/* Založení sportovní skupiny */}
           <Route path="/groups/create" element={<CreateGroupForm />} />
-
-          {/* Detail sportovní skupiny (z menu i přímý odkaz podle ID) */}
           <Route path="/groups/detail" element={<GroupDetail />} />
           <Route path="/groups/:groupId" element={<GroupDetail />} />
-
-          {/* Editace sportovní skupiny (z menu i přímý odkaz podle ID) */}
           <Route path="/groups/edit" element={<GroupEdit />} />
           <Route path="/groups/:groupId/edit" element={<GroupEdit />} />
         </Routes>

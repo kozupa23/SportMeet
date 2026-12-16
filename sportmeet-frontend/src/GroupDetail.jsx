@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { currentUser, login, logout } from './api/auth';
 import Navbar from './Navbar';
 import LoginForm from './LoginForm';
 import './Dashboard.css';
 import './GroupDetail.css';
 
-const ROLE_LABELS = {
-  OWNER: 'Hlavní vlastník (OWNER)',
-  SECONDARY_OWNER: 'Sekundární vlastník (SECONDARY_OWNER)',
-  MEMBER: 'Člen (MEMBER)',
+const ROLE_KEYS = {
+  OWNER: 'group.role.OWNER',
+  SECONDARY_OWNER: 'group.role.SECONDARY_OWNER',
+  MEMBER: 'group.role.MEMBER',
 };
 
 const ROLE_ORDER = {
@@ -17,22 +18,6 @@ const ROLE_ORDER = {
   SECONDARY_OWNER: 1,
   MEMBER: 2,
 };
-
-function formatRoleLabel(role) {
-  if (!role) return null;
-  return ROLE_LABELS[role] || role;
-}
-
-function getVisibilitySentence(visibility) {
-  const normalized = (visibility || '').toUpperCase();
-  if (normalized === 'PUBLIC') {
-    return 'Tato skupina je veřejná';
-  }
-  if (normalized === 'PRIVATE') {
-    return 'Tato skupina je soukromá';
-  }
-  return null;
-}
 
 function normalizeUserGroups(payload) {
   if (Array.isArray(payload)) return payload;
@@ -46,13 +31,13 @@ function getGroupId(group) {
   return group?.id ?? group?.groupId ?? null;
 }
 
-function getMemberName(member) {
+function getMemberName(member, t) {
   return (
     member?.displayName ||
     member?.fullName ||
     member?.name ||
     member?.username ||
-    (member?.userId ? `Uživatel #${member.userId}` : 'Člen skupiny')
+    (member?.userId ? `${t('group.member.userPrefix')}${member.userId}` : t('group.member.fallbackName'))
   );
 }
 
@@ -72,7 +57,7 @@ async function fetchMyGroups() {
     throw new Error(
       data?.detail ||
         data?.message ||
-        'Nepodařilo se načíst seznam vašich skupin.'
+        `Failed to fetch user groups (HTTP ${response.status}).`
     );
   }
 
@@ -89,17 +74,15 @@ async function fetchGroupDetail(groupId) {
 
   if (!response.ok) {
     if (response.status === 404) {
-      throw new Error(
-        'Skupina neexistuje, je zneplatněná nebo k ní nemáte přístup.'
-      );
+      throw new Error('Group does not exist, is invalid, or you do not have access to it.');
     }
     if (response.status === 403) {
-      throw new Error('Nemáte oprávnění zobrazit tento obsah skupiny.');
+      throw new Error('You do not have permission to view this group content.');
     }
     throw new Error(
       data?.detail ||
         data?.message ||
-        'Detail skupiny se nepodařilo načíst. Zkuste to prosím znovu.'
+        `Failed to load group detail (HTTP ${response.status}).`
     );
   }
 
@@ -111,6 +94,7 @@ export default function GroupDetail({
   error: navbarError = null,
   handleLogout,
 }) {
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { groupId } = useParams();
 
@@ -126,6 +110,28 @@ export default function GroupDetail({
   const [loading, setLoading] = useState(false);
   const [pageError, setPageError] = useState('');
 
+  const formatRoleLabel = useCallback(
+    (role) => {
+      if (!role) return null;
+      return ROLE_KEYS[role] ? t(ROLE_KEYS[role]) : role;
+    },
+    [t]
+  );
+
+  const getVisibilitySentence = useCallback(
+    (visibility) => {
+      const normalized = (visibility || '').toUpperCase();
+      if (normalized === 'PUBLIC') {
+        return t('group.visibility.publicSentence');
+      }
+      if (normalized === 'PRIVATE') {
+        return t('group.visibility.privateSentence');
+      }
+      return null;
+    },
+    [t]
+  );
+
   useEffect(() => {
     let active = true;
 
@@ -136,6 +142,7 @@ export default function GroupDetail({
         setAuthError('');
       })
       .catch((err) => {
+        console.error('Failed to fetch current user:', err);
         if (!active) return;
         setAuthError(err?.message || '');
       })
@@ -161,7 +168,8 @@ export default function GroupDetail({
         handleLogout();
       }
     } catch (err) {
-      setAuthError(err?.message || 'Odhlášení se nepodařilo.');
+      console.error('Failed to sign out:', err);
+      setAuthError(err?.message || 'Failed to sign out.');
     }
   }
 
@@ -176,9 +184,10 @@ export default function GroupDetail({
       if (isCancelled()) return;
       setGroupDetail(detail);
     } catch (err) {
+      console.error('Failed to load group detail:', err);
       if (isCancelled()) return;
       setGroupDetail(null);
-      setPageError(err?.message || 'Nepodařilo se načíst detail skupiny.');
+      setPageError(err?.message || 'Failed to load group detail.');
     } finally {
       if (!isCancelled()) setLoading(false);
     }
@@ -206,9 +215,7 @@ export default function GroupDetail({
         if (groups.length === 0) {
           setGroupDetail(null);
           setIsGroupPickerOpen(false);
-          setPageError(
-            'Aktuálně nejste aktivním členem žádné platné sportovní skupiny.'
-          );
+          setPageError(t('group.detail.noMembership'));
           return;
         }
 
@@ -224,13 +231,14 @@ export default function GroupDetail({
 
         setIsGroupPickerOpen(true);
       } catch (err) {
+        console.error('Failed to load user groups:', err);
         if (isCancelled()) return;
-        setPageError(err?.message || 'Nepodařilo se načíst vaše skupiny.');
+        setPageError(err?.message || 'Failed to load user groups.');
       } finally {
         if (!isCancelled()) setLoading(false);
       }
     },
-    [user, groupId, loadDetailById, navigate]
+    [user, groupId, loadDetailById, navigate, t]
   );
 
   useEffect(() => {
@@ -290,7 +298,7 @@ export default function GroupDetail({
     if (canEditGroup) {
       actions.push({
         id: 'edit-group',
-        label: 'Editovat skupinu',
+        label: t('group.detail.editGroup'),
         testId: 'detail-edit-group-btn',
         disabled: loading,
         onClick: () =>
@@ -300,7 +308,7 @@ export default function GroupDetail({
 
     actions.push({
       id: 'switch-group',
-      label: 'Vybrat jinou skupinu',
+      label: t('group.detail.switchGroup'),
       testId: 'switch-group-btn',
       disabled: loading,
       onClick: handleOpenGroupSwitcher,
@@ -314,6 +322,7 @@ export default function GroupDetail({
     loading,
     navigate,
     handleOpenGroupSwitcher,
+    t,
   ]);
 
   const visibilitySentence = getVisibilitySentence(visibleGroupDetail?.visibility);
@@ -326,7 +335,7 @@ export default function GroupDetail({
         const roleA = ROLE_ORDER[getMemberRole(a)] ?? 99;
         const roleB = ROLE_ORDER[getMemberRole(b)] ?? 99;
         if (roleA !== roleB) return roleA - roleB;
-        return getMemberName(a).localeCompare(getMemberName(b), 'cs');
+        return getMemberName(a, t).localeCompare(getMemberName(b, t), i18n.language);
       })
     : [];
 
@@ -345,19 +354,19 @@ export default function GroupDetail({
           {authLoading || loading ? (
             <div className="group-detail-card">
               <div className="group-detail-state" role="status" data-testid="group-detail-loading">
-                Načítám údaje...
+                {t('common.loading')}
               </div>
             </div>
           ) : !user ? (
             <div className="group-detail-card">
               <div className="group-detail-notice" role="status">
-                <p>Pro zobrazení detailu vašich skupin se prosím přihlaste.</p>
+                <p>{t('group.detail.loginRequired')}</p>
                 <button
                   type="button"
                   className="primary-action-btn group-detail-primary-btn"
                   onClick={() => setIsLoginOpen(true)}
                 >
-                  Přihlásit se
+                  {t('common.signIn')}
                 </button>
               </div>
             </div>
@@ -372,7 +381,7 @@ export default function GroupDetail({
                       className="secondary-action-btn"
                       onClick={() => setIsGroupPickerOpen(true)}
                     >
-                      Otevřít výběr skupiny
+                      {t('group.detail.openPicker')}
                     </button>
                   )}
                   <button
@@ -380,14 +389,14 @@ export default function GroupDetail({
                     className="secondary-action-btn"
                     onClick={() => navigate('/groups/create')}
                   >
-                    Založit skupinu
+                    {t('group.detail.createGroup')}
                   </button>
                   <button
                     type="button"
                     className="secondary-action-btn"
                     onClick={() => navigate('/')}
                   >
-                    Zpět na přehled
+                    {t('common.backToDashboard')}
                   </button>
                 </div>
               </div>
@@ -410,7 +419,10 @@ export default function GroupDetail({
 
               <div className="group-detail-card">
                 <div className="group-detail-content" data-testid="group-detail-content">
-                  <section className="group-info-section" aria-label="Popis skupiny">
+                  <section
+                    className="group-info-section"
+                    aria-label={t('group.detail.descriptionSectionAria')}
+                  >
                     <div className="group-description-box">
                       {visibleGroupDetail.description && visibleGroupDetail.description.trim() ? (
                         <p className="group-description-text" data-testid="group-detail-description">
@@ -418,7 +430,7 @@ export default function GroupDetail({
                         </p>
                       ) : (
                         <p className="group-description-empty" data-testid="group-detail-no-description">
-                          Popis skupiny není vyplněn.
+                          {t('group.detail.noDescription')}
                         </p>
                       )}
                     </div>
@@ -428,7 +440,7 @@ export default function GroupDetail({
 
                   <section className="group-members-section" aria-labelledby="group-members-heading">
                     <div className="group-members-header">
-                      <h2 id="group-members-heading">Aktuální členové</h2>
+                      <h2 id="group-members-heading">{t('group.detail.membersHeading')}</h2>
                       {members && (
                         <span className="members-count-badge" data-testid="group-members-count">
                           {sortedMembers.length}
@@ -438,17 +450,18 @@ export default function GroupDetail({
 
                     {!members ? (
                       <p className="group-members-restricted" data-testid="group-members-restricted">
-                        Seznam členů a jejich role nejsou pro váš aktuální rozsah přístupu k dispozici.
+                        {t('group.detail.membersRestricted')}
                       </p>
                     ) : sortedMembers.length === 0 ? (
-                      <p className="group-members-empty">Skupina aktuálně nemá žádné členy.</p>
+                      <p className="group-members-empty">{t('group.detail.noMembers')}</p>
                     ) : (
                       <ul className="group-members-list" data-testid="group-members-list">
                         {sortedMembers.map((member, index) => {
                           const role = getMemberRole(member);
                           const roleClass = role ? `role-${role.toLowerCase()}` : 'role-unknown';
+                          const memberName = getMemberName(member, t);
                           const memberKey =
-                            member?.userId ?? member?.id ?? `${getMemberName(member)}-${index}`;
+                            member?.userId ?? member?.id ?? `${memberName}-${index}`;
 
                           return (
                             <li
@@ -457,7 +470,7 @@ export default function GroupDetail({
                               data-testid="group-member-item"
                             >
                               <div className="member-identity">
-                                <span className="member-name">{getMemberName(member)}</span>
+                                <span className="member-name">{memberName}</span>
                               </div>
 
                               {role && (
@@ -488,20 +501,18 @@ export default function GroupDetail({
         >
           <div className="group-modal-card">
             <div className="group-modal-header">
-              <h3 id="group-picker-title">Vyberte skupinu</h3>
+              <h3 id="group-picker-title">{t('group.detail.pickerTitle')}</h3>
               <button
                 type="button"
                 className="group-modal-close"
-                aria-label="Zavřít modální okno"
+                aria-label={t('common.closeModal')}
                 onClick={handleCloseGroupPicker}
               >
                 ×
               </button>
             </div>
 
-            <p className="group-modal-subtitle">
-              Nalezli jsme více skupin spojených s vaším účtem. Vyberte skupinu, jejíž detail chcete zobrazit:
-            </p>
+            <p className="group-modal-subtitle">{t('group.detail.pickerSubtitle')}</p>
 
             <ul className="group-picker-list" data-testid="group-picker-list">
               {myGroups.map((group) => {
