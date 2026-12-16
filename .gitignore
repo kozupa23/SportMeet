@@ -39,12 +39,7 @@ target/
 .DS_Store
 Thumbs.db
 
-# Playwright
+# Node
 node_modules/
-/test-results/
-/playwright-report/
-/blob-report/
-/playwright/.cache/
-/playwright/.auth/
 # Claude Code
 CLAUDE.local.md

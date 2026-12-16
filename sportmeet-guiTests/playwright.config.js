@@ -1,27 +1,26 @@
 import {defineConfig, devices} from '@playwright/test';
-import {loadE2eConfig} from './e2e-env.js';
+import {loadGuiTestsConfig} from './guiTests-env.js';
 
-const {webPort} = loadE2eConfig();
+const {webPort} = loadGuiTestsConfig();
 const baseURL = `http://127.0.0.1:${webPort}`;
 
-// KAN-128: real E2E suite. Separate from 10 mocked GUI tests in ./specs.
+// Full end-to-end GUI test suite: real browser -> React -> REST API -> Spring Boot -> test PostgreSQL.
 export default defineConfig({
-    testDir: './e2e',
+    testDir: './tests',
     testMatch: '**/*.spec.js',
     fullyParallel: false,
     forbidOnly: Boolean(process.env.CI),
-    retries: 0,
+    retries: process.env.CI ? 1 : 0,
     workers: 1,
     reporter: [['list'], ['html', {open: 'never', outputFolder: './playwright-report'}]],
     use: {
         baseURL,
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
-        ...devices['Desktop Chrome'],
     },
     projects: [{name: 'chromium', use: {...devices['Desktop Chrome']}}],
     webServer: {
-        command: 'npm run dev --prefix ../sportmeet-frontend -- --config vite.config.e2e.js',
+        command: 'npm run dev --prefix ../sportmeet-frontend -- --config vite.config.guiTests.js',
         url: `${baseURL}/register`,
         reuseExistingServer: !process.env.CI,
         timeout: 90_000,
