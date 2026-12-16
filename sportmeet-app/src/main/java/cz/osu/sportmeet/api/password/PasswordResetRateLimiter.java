@@ -10,7 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
-import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.Locale;
 
@@ -69,7 +70,7 @@ public final class PasswordResetRateLimiter
 
     private boolean allow(String key, int limit, Duration period)
     {
-        Instant now = Instant.now();
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         Window window = windows.asMap().computeIfAbsent(key, _ -> new Window(now));
 
         return window.take(limit, period, now);
@@ -95,14 +96,14 @@ public final class PasswordResetRateLimiter
     private static final class Window
     {
         private int count;
-        private Instant started;
+        private OffsetDateTime started;
 
-        private Window(Instant started)
+        private Window(OffsetDateTime started)
         {
             this.started = started;
         }
 
-        private synchronized boolean take(int limit, Duration period, Instant now)
+        private synchronized boolean take(int limit, Duration period, OffsetDateTime now)
         {
             if (!now.isBefore(started.plus(period)))
             {

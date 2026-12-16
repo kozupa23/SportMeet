@@ -1,0 +1,27 @@
+name: SportMeet GUI Playwright
+
+on:
+  pull_request:
+    paths:
+      - 'sportmeet-frontend/**'
+      - 'gui-tests/**'
+      - '.github/workflows/playwright-gui.yml'
+  workflow_dispatch:
+
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install current frontend
+        run: npm ci --prefix sportmeet-frontend
+      - name: Install isolated GUI suite
+        run: npm ci --prefix gui-tests
+      - name: Install Chromium and OS dependencies
+        working-directory: gui-tests
+        run: node node_modules/playwright/cli.js install --with-deps chromium
+      - name: Run GUI scenarios
+        run: npm test --prefix gui-tests
