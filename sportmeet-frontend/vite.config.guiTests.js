@@ -1,10 +1,10 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { loadE2eConfig } from '../gui-tests/e2e-env.js';
+import { loadGuiTestsConfig } from '../sportmeet-guiTests/guiTests-env.js';
 
-const { apiPort, webPort } = loadE2eConfig();
+const { apiPort, webPort } = loadGuiTestsConfig();
 
-// Separate development proxy for E2E ONLY. Default vite.config.js is unchanged.
+// Separate development proxy for GUI tests ONLY. Default vite.config.js is unchanged.
 export default defineConfig({
   plugins: [react()],
   server: {

@@ -1,0 +1,14 @@
+{
+  "name": "sportmeet-gui-tests",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end Playwright tests for the full SportMeet application",
+  "scripts": {
+    "test": "playwright test",
+    "test:repeat": "playwright test --repeat-each=3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1"
+  }
+}
