@@ -8,6 +8,7 @@ import './CreateGroupForm.css';
 
 const MAX_NAME_LENGTH = 100;
 
+// Získává CSRF hlavičku ze serveru a ověřuje její platnost
 async function getCsrfHeaders() {
   const csrfResponse = await fetch('/api/v1/auth/csrf', {
     credentials: 'include',
@@ -25,6 +26,7 @@ async function getCsrfHeaders() {
   return { [headerName]: token };
 }
 
+// Normalizuje vstupy (ořezání názvu a převod prázdného popisu na null) a vytváří skupinu
 async function createGroup({ name, description, visibility }) {
   const trimmedName = name.trim();
   const trimmedDescription = description?.trim() ? description.trim() : null;
@@ -58,6 +60,7 @@ async function createGroup({ name, description, visibility }) {
   return data;
 }
 
+// Validuje povinný název (po ořezání), jeho maximální délku a povolenou viditelnost
 function validateGroupForm(formData, t) {
   const errors = {};
   const trimmedName = formData.name.trim();
@@ -87,6 +90,7 @@ export default function CreateGroupForm({
   const [user, setUser] = useState(initialUser);
   const [authError, setAuthError] = useState(navbarError || '');
 
+  // Ověřuje aktuálního přihlášeného uživatele po načtení komponenty
   useEffect(() => {
     let active = true;
     currentUser()
@@ -102,6 +106,7 @@ export default function CreateGroupForm({
     };
   }, []);
 
+  // Odhlašuje uživatele a čistí uživatelský stav i případnou chybu přihlášení
   async function handleGroupLogout() {
     try {
       await logout();
@@ -129,17 +134,20 @@ export default function CreateGroupForm({
 
   const fieldErrors = validateGroupForm(formData, t);
 
+  // Aktualizuje hodnotu pole a maže předchozí chybu odeslání
   const handleChange = (e) => {
     const { name, value } = e.target;
     setSubmitError('');
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  // Označuje pole jako navštívené pro zobrazení validační chyby
   const handleBlur = (e) => {
     const { name } = e.target;
     setTouched((prev) => ({ ...prev, [name]: true }));
   };
 
+  // Brání duplicitnímu odeslání, ověřuje přihlášení a validaci a vytváří skupinu
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (pending) return;
@@ -177,6 +185,7 @@ export default function CreateGroupForm({
     }
   };
 
+  // Naviguje na detail nově vytvořené skupiny nebo na obecnou cestu detailu
   const handleGoToDetail = () => {
     const groupId = createdGroup?.id ?? createdGroup?.groupId;
     if (groupId) {

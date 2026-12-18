@@ -9,26 +9,46 @@ export default function Navbar({
   onOpenLogin,
   groupMenuItems,
   onSelectGroupAction,
+  eventMenuItems,
+  onSelectEventAction,
   onNavigateHome,
   pageActions = [],
 }) {
   const { t } = useTranslation();
+
+  // Stavy rozbalovacích menu pro skupiny, sportovní akce a kontextové akce stránky
   const [isGroupMenuOpen, setIsGroupMenuOpen] = useState(false);
+  const [isEventMenuOpen, setIsEventMenuOpen] = useState(false);
   const [isPageActionsOpen, setIsPageActionsOpen] = useState(false);
 
+  // Reference na dropdowny pro detekci kliknutí mimo ně
   const groupDropdownRef = useRef(null);
+  const eventDropdownRef = useRef(null);
   const actionsDropdownRef = useRef(null);
 
+  // Výchozí položky menu skupin, pokud nejsou předány z nadřazené komponenty
   const resolvedGroupMenuItems = groupMenuItems ?? [
     { id: 'create', label: t('nav.group.create'), path: '/groups/create' },
     { id: 'detail', label: t('nav.group.detail'), path: '/groups/detail' },
     { id: 'edit', label: t('nav.group.edit'), path: '/groups/edit' },
   ];
 
+  // Výchozí položky menu sportovních akcí (zatím pouze jednorázová akce)
+  const resolvedEventMenuItems = eventMenuItems ?? [
+    {
+      id: 'create-one-time',
+      label: t('nav.event.createOneTime'),
+      path: '/events/create',
+    },
+  ];
+
+  // Nabídky jsou dostupné přihlášenému uživateli
   const isGroupMenuVisible = Boolean(user) && isGroupMenuOpen;
+  const isEventMenuVisible = Boolean(user) && isEventMenuOpen;
   const hasPageActions = Array.isArray(pageActions) && pageActions.length > 0;
   const isPageActionsVisible = hasPageActions && isPageActionsOpen;
 
+  // Zavře otevřená menu při kliknutí mimo ně nebo po stisknutí klávesy Escape
   useEffect(() => {
     function handleClickOutside(event) {
       if (
@@ -36,6 +56,12 @@ export default function Navbar({
         !groupDropdownRef.current.contains(event.target)
       ) {
         setIsGroupMenuOpen(false);
+      }
+      if (
+        eventDropdownRef.current &&
+        !eventDropdownRef.current.contains(event.target)
+      ) {
+        setIsEventMenuOpen(false);
       }
       if (
         actionsDropdownRef.current &&
@@ -48,6 +74,7 @@ export default function Navbar({
     function handleKeyDown(event) {
       if (event.key === 'Escape') {
         setIsGroupMenuOpen(false);
+        setIsEventMenuOpen(false);
         setIsPageActionsOpen(false);
       }
     }
@@ -60,6 +87,7 @@ export default function Navbar({
     };
   }, []);
 
+  // Navigace na domovskou stránku (využije vlastní handler, pokud je předán)
   const handleGoHome = (event) => {
     if (typeof onNavigateHome === 'function') {
       event.preventDefault();
@@ -69,6 +97,7 @@ export default function Navbar({
     window.location.assign('/');
   };
 
+  // Zpracuje výběr položky ze seznamu akcí nad skupinami
   const handleGroupOptionClick = (item) => {
     setIsGroupMenuOpen(false);
 
@@ -82,6 +111,21 @@ export default function Navbar({
     }
   };
 
+  // Zpracuje výběr položky ze seznamu sportovních akcí
+  const handleEventOptionClick = (item) => {
+    setIsEventMenuOpen(false);
+
+    if (typeof onSelectEventAction === 'function') {
+      onSelectEventAction(item);
+      return;
+    }
+
+    if (item.path) {
+      window.location.assign(item.path);
+    }
+  };
+
+  // Spustí vybranou akci aktuální stránky a zavře menu
   const handlePageActionClick = (action) => {
     if (action.disabled) return;
     setIsPageActionsOpen(false);
@@ -106,6 +150,7 @@ export default function Navbar({
             {t('nav.home')}
           </button>
 
+          {/* Rozbalovací menu skupin se zobrazuje jen přihlášenému uživateli */}
           {user && (
             <div className="group-dropdown" ref={groupDropdownRef}>
               <button
@@ -113,7 +158,9 @@ export default function Navbar({
                 className={`group-dropdown-trigger ${isGroupMenuVisible ? 'open' : ''}`}
                 aria-expanded={isGroupMenuVisible}
                 aria-haspopup="menu"
+                data-testid="navbar-group-trigger"
                 onClick={() => {
+                  setIsEventMenuOpen(false);
                   setIsPageActionsOpen(false);
                   setIsGroupMenuOpen((prev) => !prev);
                 }}
@@ -123,7 +170,7 @@ export default function Navbar({
               </button>
 
               {isGroupMenuVisible && (
-                <ul className="group-dropdown-menu" role="menu">
+                <ul className="group-dropdown-menu" role="menu" data-testid="navbar-group-menu">
                   {resolvedGroupMenuItems.map((item) => (
                     <li key={item.id} role="none">
                       <button
@@ -141,6 +188,46 @@ export default function Navbar({
             </div>
           )}
 
+          {/* Rozbalovací menu sportovních akcí vedle nabídky Skupina */}
+          {user && (
+            <div className="group-dropdown" ref={eventDropdownRef}>
+              <button
+                type="button"
+                className={`group-dropdown-trigger ${isEventMenuVisible ? 'open' : ''}`}
+                aria-expanded={isEventMenuVisible}
+                aria-haspopup="menu"
+                data-testid="navbar-events-trigger"
+                onClick={() => {
+                  setIsGroupMenuOpen(false);
+                  setIsPageActionsOpen(false);
+                  setIsEventMenuOpen((prev) => !prev);
+                }}
+              >
+                <span>{t('nav.events')}</span>
+                <span className="group-dropdown-chevron" aria-hidden="true">▾</span>
+              </button>
+
+              {isEventMenuVisible && (
+                <ul className="group-dropdown-menu" role="menu" data-testid="navbar-events-menu">
+                  {resolvedEventMenuItems.map((item) => (
+                    <li key={item.id} role="none">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid={`event-menu-item-${item.id}`}
+                        className="group-dropdown-item"
+                        onClick={() => handleEventOptionClick(item)}
+                      >
+                        {item.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {/* Volitelné akce specifické pro aktuální stránku */}
           {hasPageActions && (
             <div className="group-dropdown" ref={actionsDropdownRef}>
               <button
@@ -151,6 +238,7 @@ export default function Navbar({
                 data-testid="navbar-actions-trigger"
                 onClick={() => {
                   setIsGroupMenuOpen(false);
+                  setIsEventMenuOpen(false);
                   setIsPageActionsOpen((prev) => !prev);
                 }}
               >
@@ -187,6 +275,7 @@ export default function Navbar({
         </div>
       </div>
 
+      {/* Středová část pro zobrazení globální chybové hlášky */}
       <div className="navbar-center">
         {error ? (
           <div className="dashboard-error-banner" role="alert">
@@ -195,6 +284,7 @@ export default function Navbar({
         ) : null}
       </div>
 
+      {/* Pravá část: údaje o přihlášeném uživateli a odhlášení, nebo tlačítka pro přihlášení/registraci */}
       <div className="navbar-actions">
         {user ? (
           <>

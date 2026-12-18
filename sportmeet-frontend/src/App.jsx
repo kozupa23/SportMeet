@@ -5,9 +5,11 @@ import LoginForm from './LoginForm';
 import CreateGroupForm from './CreateGroupForm';
 import GroupDetail from './GroupDetail';
 import GroupEdit from './GroupEdit';
+import CreateEventForm from './CreateEventForm';
 
 function App() {
   return (
+    // Zapíná směrování na straně klienta (přepínání pohledů bez obnovení stránky)
     <Router>
       <div className="App">
         <Routes>
@@ -19,6 +21,8 @@ function App() {
           <Route path="/groups/:groupId" element={<GroupDetail />} />
           <Route path="/groups/edit" element={<GroupEdit />} />
           <Route path="/groups/:groupId/edit" element={<GroupEdit />} />
+          <Route path="/events/create" element={<CreateEventForm />} />
+          <Route path="/groups/:groupId/events/create" element={<CreateEventForm />} />
         </Routes>
       </div>
     </Router>

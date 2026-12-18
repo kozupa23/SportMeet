@@ -29,6 +29,7 @@ function getCsrfTokenFallback() {
   return null;
 }
 
+// Získává CSRF hlavičku ze serveru se zálohou na meta tag nebo cookie
 async function getCsrfHeaders() {
   try {
     const csrfResponse = await fetch('/api/v1/auth/csrf', {
@@ -49,6 +50,7 @@ async function getCsrfHeaders() {
   return fallbackToken ? { 'X-XSRF-TOKEN': fallbackToken } : {};
 }
 
+// Odesílá požadavek na přidání člena a mapuje klíčové chybové stavy (403, 404, 409)
 async function postAddGroupMember(groupId, payload) {
   const csrfHeaders = await getCsrfHeaders();
   const response = await fetch(
@@ -115,6 +117,7 @@ export default function AddMember({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
+  // Vrací formulář, kandidáta i chybové a odesílací stavy do výchozího nastavení
   const resetState = useCallback(() => {
     setLoginInput('');
     setEmailInput('');
@@ -123,6 +126,7 @@ export default function AddMember({
     setSubmitting(false);
   }, []);
 
+  // Zavře modální okno a resetuje stav, pokud právě neprobíhá odesílání
   const handleClose = useCallback(() => {
     if (submitting) return;
     resetState();
@@ -133,6 +137,7 @@ export default function AddMember({
 
   if (!isOpen) return null;
 
+  // Ověřuje povinný login a e-mail, kontroluje duplicitní členství a připraví potvrzovací krok
   const handlePrepareConfirmation = (event) => {
     event.preventDefault();
     if (submitting) return;
@@ -165,6 +170,7 @@ export default function AddMember({
     });
   };
 
+  // Po potvrzení odešle pouze login (bez e-mailu) na API, vyčistí stav a vyvolá callbacky
   const handleConfirmAdd = async () => {
     if (!pendingCandidate || submitting) return;
 
@@ -177,7 +183,7 @@ export default function AddMember({
 
     setSubmitting(true);
     try {
-      // Backend adds member by login; email is omitted to avoid unknown DTO field conflicts
+      // Backend přidává člena podle loginu; e-mail se neposílá, aby nedocházelo ke konfliktům polí DTO
       const updatedGroupDetail = await postAddGroupMember(groupId, {
         login: pendingCandidate.login,
       });

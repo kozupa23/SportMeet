@@ -11,14 +11,23 @@ import './RegisterForm.css';
 export default function RegisterForm() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+
+  // Aktuálně přihlášený uživatel (pokud už nějaká relace běží)
   const [user, setUser] = useState(null);
+  // Obecná chyba odeslání nebo načtení uživatele
   const [error, setError] = useState('');
+  // Indikátor probíhající registrace
   const [pending, setPending] = useState(false);
+  // Sleduje, která pole uživatel opustil (blur), aby se chyby zobrazovaly až po interakci nebo odeslání
   const [touched, setTouched] = useState({});
+  // Přepíná viditelnost zadaného hesla a potvrzení hesla
   const [showPassword, setShowPassword] = useState(false);
+  // Řídí otevření modálního okna pro přihlášení
   const [isLoginOpen, setIsLoginOpen] = useState(false);
+  // Určuje, zda už registrace proběhla a má se zobrazit potvrzovací obrazovka
   const [isRegistered, setIsRegistered] = useState(false);
 
+  // Vstupní data registračního formuláře
   const [formData, setFormData] = useState({
     login: '',
     display_name: '',
@@ -27,6 +36,7 @@ export default function RegisterForm() {
     confirmPassword: '',
   });
 
+  // Při načtení stránky ověří, zda už není uživatel přihlášen
   useEffect(() => {
     let active = true;
     currentUser()
@@ -42,6 +52,7 @@ export default function RegisterForm() {
     };
   }, []);
 
+  // Odhlásí aktuálního uživatele
   async function handleLogout() {
     try {
       await logout();
@@ -53,17 +64,21 @@ export default function RegisterForm() {
     }
   }
 
+  // Validační chyby jednotlivých polí vypočítané z aktuálních dat formuláře
   const fieldErrors = validateRegistration(formData);
 
+  // Aktualizuje hodnotu konkrétního pole ve formuláři
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  // Zvaliduje formulář a při bezchybném stavu odešle registraci na server
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (pending) return;
     setError('');
+    // Označí všechna pole jako navštívená, aby se zobrazily případné validační chyby
     setTouched(Object.fromEntries(Object.keys(formData).map((key) => [key, true])));
     if (Object.keys(fieldErrors).length) return;
     setPending(true);
@@ -78,6 +93,7 @@ export default function RegisterForm() {
     }
   };
 
+  // Přihlásí uživatele, zavře přihlašovací okno a přesměruje na hlavní přehled
   const handleLoginSuccess = async (email, password) => {
     await login(email, password);
     const loggedUser = await currentUser();
@@ -98,6 +114,7 @@ export default function RegisterForm() {
 
       <main className="dashboard-main register-main-content">
         <div className="register-card">
+          {/* Po úspěšné registraci se místo formuláře zobrazí obrazovka s dalším postupem */}
           {isRegistered ? (
             <div className="success-screen">
               <div className="success-icon" aria-hidden="true">
@@ -269,6 +286,7 @@ export default function RegisterForm() {
 
                 <p className="password-help">{t('register.passwordHelp')}</p>
 
+                {/* Přepínač pro zobrazení nebo skrytí hesel v obou polích */}
                 <label className="checkbox-row">
                   <input
                     type="checkbox"
@@ -288,6 +306,7 @@ export default function RegisterForm() {
                 </button>
               </form>
 
+              {/* Odkaz pro přihlášení, pokud už účet existuje */}
               <div className="login-link">
                 <span>{t('register.hasUser')}</span>
                 <button
