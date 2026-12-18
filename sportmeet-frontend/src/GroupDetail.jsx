@@ -19,6 +19,7 @@ const ROLE_ORDER = {
   MEMBER: 2,
 };
 
+// Sjednocuje různé možné tvary seznamu skupin z API do pole
 function normalizeUserGroups(payload) {
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload?.content)) return payload.content;
@@ -31,6 +32,7 @@ function getGroupId(group) {
   return group?.id ?? group?.groupId ?? null;
 }
 
+// Určuje zobrazované jméno člena podle dostupných polí s fallbackem na ID nebo výchozí text
 function getMemberName(member, t) {
   return (
     member?.displayName ||
@@ -45,6 +47,7 @@ function getMemberRole(member) {
   return member?.role ?? member?.membershipRole ?? null;
 }
 
+// Načítá seznam skupin aktuálního uživatele a při chybě vrací srozumitelnou zprávu
 async function fetchMyGroups() {
   const response = await fetch('/api/v1/users/me/groups?page=0&size=100', {
     method: 'GET',
@@ -64,6 +67,7 @@ async function fetchMyGroups() {
   return normalizeUserGroups(data);
 }
 
+// Načítá detail konkrétní skupiny a mapuje klíčové stavové kódy (404, 403)
 async function fetchGroupDetail(groupId) {
   const response = await fetch(`/api/v1/groups/${encodeURIComponent(groupId)}`, {
     method: 'GET',
@@ -118,6 +122,7 @@ export default function GroupDetail({
     [t]
   );
 
+  // Převádí hodnotu viditelnosti na odpovídající větu podle jazyka
   const getVisibilitySentence = useCallback(
     (visibility) => {
       const normalized = (visibility || '').toUpperCase();
@@ -132,6 +137,7 @@ export default function GroupDetail({
     [t]
   );
 
+  // Při startu ověřuje aktuálně přihlášeného uživatele s ochranou proti zápisu po unmountu
   useEffect(() => {
     let active = true;
 
@@ -155,6 +161,7 @@ export default function GroupDetail({
     };
   }, []);
 
+  // Odhlašuje uživatele a čistí stav stránky i navázané modály
   async function handleGroupLogout() {
     try {
       await logout();
@@ -173,6 +180,7 @@ export default function GroupDetail({
     }
   }
 
+  // Načítá detail skupiny pro zadané ID a řídí stavy načítání, dat a chyby
   const loadDetailById = useCallback(async (targetId, isCancelled = () => false) => {
     if (!targetId) return;
     if (!isCancelled()) {
@@ -193,6 +201,7 @@ export default function GroupDetail({
     }
   }, []);
 
+  // Řídí vstupní tok skupin: detail podle URL, prázdný stav, jediná skupina nebo výběr z více skupin
   const initUserGroupsFlow = useCallback(
     async (forcePicker = false, isCancelled = () => false) => {
       if (!user) return;
@@ -241,6 +250,7 @@ export default function GroupDetail({
     [user, groupId, loadDetailById, navigate, t]
   );
 
+  // Spouští načtení detailu nebo toku skupin po dokončení ověření přihlášeného uživatele
   useEffect(() => {
     if (authLoading || !user) return;
 
@@ -261,6 +271,7 @@ export default function GroupDetail({
     };
   }, [authLoading, user, groupId, loadDetailById, initUserGroupsFlow]);
 
+  // Po výběru skupiny v modálu zavře modál, změní URL a načte detail zvolené skupiny
   const handleSelectGroupFromModal = async (group) => {
     const selectedId = getGroupId(group);
     if (!selectedId) return;
@@ -270,6 +281,7 @@ export default function GroupDetail({
     await loadDetailById(selectedId);
   };
 
+  // Otevírá přepínač skupin nebo vyžaduje přihlášení, pokud není uživatel přihlášen
   const handleOpenGroupSwitcher = useCallback(async () => {
     if (!user) {
       setIsLoginOpen(true);
@@ -280,6 +292,7 @@ export default function GroupDetail({
 
   const visibleGroupDetail = user ? groupDetail : null;
 
+  // Zavře výběr skupiny a v případě chybějícího detailu i chyby vrátí na hlavní přehled
   const handleCloseGroupPicker = () => {
     setIsGroupPickerOpen(false);
     if (!visibleGroupDetail && !pageError) {
@@ -290,6 +303,7 @@ export default function GroupDetail({
   const activeGroupId = groupId || getGroupId(visibleGroupDetail);
   const canEditGroup = visibleGroupDetail?.myRole === 'OWNER';
 
+  // Sestavuje akce stránky podle role uživatele a aktuálního stavu načítání
   const pageActions = useMemo(() => {
     if (!visibleGroupDetail) return [];
 
@@ -330,6 +344,7 @@ export default function GroupDetail({
     ? visibleGroupDetail.members
     : null;
 
+  // Řadí členy primárně podle priority role a sekundárně podle jména v aktuálním jazyce
   const sortedMembers = members
     ? [...members].sort((a, b) => {
         const roleA = ROLE_ORDER[getMemberRole(a)] ?? 99;

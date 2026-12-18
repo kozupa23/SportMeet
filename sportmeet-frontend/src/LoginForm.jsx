@@ -6,16 +6,23 @@ import './LoginForm.css';
 export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+
+  // Hodnoty zadané do přihlašovacího formuláře
   const [loginData, setLoginData] = useState({ email: '', password: '' });
+  // Brání vícenásobnému odeslání formuláře během probíhajícího požadavku
   const [pending, setPending] = useState(false);
+  // Chybová zpráva zobrazená při neúspěšném přihlášení
   const [loginError, setLoginError] = useState('');
 
+  // Stavy pro přetahování (drag & drop) modálního okna po obrazovce
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
 
+  // Pokud není okno otevřené, nic se nevykresluje
   if (!isOpen) return null;
 
+  // Zahájí přetahování okna a uloží počáteční posun kurzoru vůči oknu
   const handleMouseDown = (e) => {
     setIsDragging(true);
     setDragOffset({
@@ -24,6 +31,7 @@ export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
     });
   };
 
+  // Přepočítá novou polohu okna při pohybu myši během přetahování
   const handleMouseMove = (e) => {
     if (!isDragging) return;
     setPosition({
@@ -32,10 +40,12 @@ export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
     });
   };
 
+  // Ukončí režim přetahování po uvolnění tlačítka myši
   const handleMouseUp = () => {
     setIsDragging(false);
   };
 
+  // Odešle přihlašovací údaje a zpracuje výsledek nebo případnou chybu
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (pending) return;
@@ -52,6 +62,7 @@ export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
     }
   };
 
+  // Zavře přihlašovací okno a přesměruje uživatele na registraci
   const handleGoToRegister = () => {
     onClose();
     navigate('/register');
@@ -64,6 +75,7 @@ export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
       onMouseUp={handleMouseUp}
       onClick={onClose}
     >
+      {/* Kliknutí uvnitř okna nepropaguje zavření na pozadí (overlay) */}
       <div
         className="modal-content modern-card draggable-modal"
         style={{
@@ -72,6 +84,7 @@ export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
         }}
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Hlavička slouží jako úchop pro přesouvání modálního okna */}
         <div
           className="login-modal-header"
           onMouseDown={handleMouseDown}
@@ -91,6 +104,7 @@ export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
           </button>
         </div>
 
+        {/* Informační banner s chybou přihlášení */}
         {loginError && (
           <div className="login-error-banner" role="alert">
             <span aria-hidden="true">⚠️</span>
@@ -123,11 +137,13 @@ export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
             />
           </div>
 
+          {/* Tlačítko je během odesílání deaktivované a zobrazuje průběh */}
           <button disabled={pending} type="submit" className="login-submit-btn">
             {pending ? `${t('login.submitBtn')}…` : t('login.submitBtn')}
           </button>
         </form>
 
+        {/* Přechod na registrační stránku pro uživatele bez účtu */}
         <div className="login-register-link">
           <span>{t('login.noAccount')}</span>
           <button type="button" onClick={handleGoToRegister}>

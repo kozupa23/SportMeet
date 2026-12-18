@@ -5,6 +5,7 @@ import LoginForm from './LoginForm';
 import Navbar from './Navbar';
 import './Dashboard.css';
 
+// Data pro sekci „3 kroky“ – klíče odkazují na překlady (i18n)
 const STEPS = [
   {
     number: '01',
@@ -23,6 +24,7 @@ const STEPS = [
   },
 ];
 
+// Seznam nahrazovaných nástrojů a jejich nových ekvivalentů v aplikaci
 const REPLACED_TOOLS = [
   {
     oldKey: 'dashboard.tools.1.old',
@@ -46,6 +48,7 @@ const REPLACED_TOOLS = [
   },
 ];
 
+// Hlavní funkční oblasti aplikace (správa uživatelů a událostí) včetně podřízených funkcí
 const AREAS = [
   {
     id: 'users',
@@ -97,6 +100,7 @@ const AREAS = [
   },
 ];
 
+// Klíče položek popisujících, pro koho je aplikace určena
 const AUDIENCE_KEYS = [
   'dashboard.audience.1',
   'dashboard.audience.2',
@@ -106,13 +110,21 @@ const AUDIENCE_KEYS = [
 ];
 
 export default function Dashboard() {
+  // Funkce t() překládá klíče podle aktuálně zvoleného jazyka
   const { t } = useTranslation();
+
+  // Stav přihlášeného uživatele (null = nepřihlášen)
   const [user, setUser] = useState(null);
+  // Chybová hláška při načítání uživatele nebo odhlašování
   const [error, setError] = useState('');
+  // Řídí, zda je zobrazené modální okno s přihlašovacím formulářem
   const [isLoginOpen, setIsLoginOpen] = useState(false);
 
+  // Po načtení stránky zkusí zjistit aktuálně přihlášeného uživatele
   useEffect(() => {
+    // Příznak zabrání aktualizaci stavu, pokud uživatel odejde ze stránky dříve, než doběhne požadavek
     let active = true;
+
     currentUser()
       .then((current) => {
         if (active) setUser(current);
@@ -127,6 +139,7 @@ export default function Dashboard() {
     };
   }, []);
 
+  // Odhlásí uživatele a vyčistí stav relace a případnou chybu
   async function handleLogout() {
     try {
       await logout();
@@ -138,6 +151,7 @@ export default function Dashboard() {
     }
   }
 
+  // Po úspěšném přihlášení načte profil uživatele a zavře přihlašovací okno
   const handleLoginSuccess = async (email, password) => {
     await login(email, password);
     const loggedUser = await currentUser();
@@ -147,6 +161,7 @@ export default function Dashboard() {
 
   return (
     <div className="dashboard-layout">
+      {/* Horní navigační lišta se stavem uživatele a akcemi pro přihlášení/odhlášení */}
       <Navbar
         user={user}
         error={error}
@@ -156,6 +171,7 @@ export default function Dashboard() {
 
       <main className="dashboard-main">
         <div className="sportmeet-wrapper">
+          {/* Úvodní hero sekce s hlavním sdělením a tlačítky podle stavu přihlášení */}
           <section className="hero-section" aria-labelledby="hero-heading">
             <span className="hero-pill">{t('dashboard.heroPill')}</span>
             <h1 id="hero-heading" className="hero-title">
@@ -164,6 +180,7 @@ export default function Dashboard() {
             </h1>
             <p className="hero-subtitle">{t('dashboard.heroSubtitle')}</p>
             <div className="hero-cta-row">
+              {/* Nepřihlášený uživatel vidí přihlášení a registraci, přihlášený odhlášení */}
               {!user ? (
                 <>
                   <button
@@ -189,6 +206,7 @@ export default function Dashboard() {
             </div>
           </section>
 
+          {/* Sekce představující základní kroky práce v aplikaci */}
           <section className="steps-section" aria-labelledby="steps-heading">
             <div className="section-intro">
               <span className="section-eyebrow">{t('dashboard.steps.eyebrow')}</span>
@@ -209,6 +227,7 @@ export default function Dashboard() {
             </div>
           </section>
 
+          {/* Sekce ukazující, jaké starší nástroje aplikace nahrazuje */}
           <section className="tools-section" aria-labelledby="tools-heading">
             <div className="section-intro">
               <span className="section-eyebrow">{t('dashboard.tools.eyebrow')}</span>
@@ -227,6 +246,7 @@ export default function Dashboard() {
             </div>
           </section>
 
+          {/* Přehled hlavních funkcí rozdělený podle oblastí (uživatelé / události) */}
           <section className="areas-section" aria-labelledby="areas-heading">
             <div className="section-intro section-intro--spaced">
               <span className="section-eyebrow">{t('dashboard.areas.eyebrow')}</span>
@@ -258,6 +278,7 @@ export default function Dashboard() {
             </div>
           </section>
 
+          {/* Sekce cílových skupin, pro které je platforma určena */}
           <section className="audience-section" aria-labelledby="audience-heading">
             <h2 id="audience-heading" className="section-title-center">
               {t('dashboard.audience.heading')}
@@ -274,6 +295,7 @@ export default function Dashboard() {
             </div>
           </section>
 
+          {/* Spodní výzva k akci pro hosty nebo informační box o aktivní relaci přihlášeného uživatele */}
           {!user ? (
             <section className="area-box cta-guest-box">
               <h3 className="cta-title">{t('dashboard.cta.title')}</h3>
@@ -312,6 +334,7 @@ export default function Dashboard() {
         </div>
       </main>
 
+      {/* Modální dialog pro přihlášení ovládaný stavem isLoginOpen */}
       <LoginForm
         isOpen={isLoginOpen}
         onClose={() => setIsLoginOpen(false)}
