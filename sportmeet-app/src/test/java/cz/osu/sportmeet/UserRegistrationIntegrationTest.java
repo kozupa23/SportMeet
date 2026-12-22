@@ -55,9 +55,13 @@ class UserRegistrationIntegrationTest
     @Test
     void shouldRegisterActiveUserWithCanonicalLoginAndHashedPassword() throws Exception
     {
+        // KAN-128: Verify that the login and email
+        // are not registered before creating the user.
+        assertThat(userRepository.existsByLogin("sportsfan")).isFalse();
+        assertThat(userRepository.existsByEmail("sportsfan@example.com")).isFalse();
         var response = mockMvc.perform(post("/api/v1/users")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(""" 
+                        .content("""
                                 {"login":"  SportsFan ","displayName":"Sport Fan","email":"  SportsFan@Example.COM ","password":"safe-password-123"}
                                 """))
                 .andExpect(status().isCreated())
@@ -80,6 +84,23 @@ class UserRegistrationIntegrationTest
         assertThat(saved.getDataInfo().getCreatedByObjectId()).isEmpty();
         assertThat(saved.getDataInfo().getModified()).isEmpty();
         assertThat(saved.getVersion()).isNotNull();
+
+        // KAN-128: Ensure the API response does not expose
+        // the plaintext password or its stored hash.
+        assertThat(response.getContentAsString())
+            .doesNotContain("safe-password-123", saved.getPasswordHash());
+
+        // KAN-128: Verify that exactly one user was created.
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM T_USER WHERE LOGIN = ?",
+            Integer.class, "sportsfan"
+        )).isEqualTo(1);
+
+        // KAN-128: A new user must not belong to any group.
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM T_GROUP_MEMBERSHIP WHERE USER_ID = ?",
+            Integer.class, saved.getId()
+        )).isZero();
     }
 
     /**
