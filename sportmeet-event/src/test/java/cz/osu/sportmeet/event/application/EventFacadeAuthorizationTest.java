@@ -5,6 +5,7 @@ import cz.osu.sportmeet.event.application.validation.EventValidator;
 import cz.osu.sportmeet.event.persistence.repository.EventRepository;
 import cz.osu.sportmeet.group.api.access.EventGroupAccessDeniedException;
 import cz.osu.sportmeet.group.api.access.GroupEventAccessFacade;
+import cz.osu.sportmeet.user.api.lookup.UserLookupFacade;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +18,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Ensures unauthorized creation attempts do not write event data.
+ * Ensures unauthorized creation attempts to do not write event data.
  *
  * @author Pavel Kozumplik
  * @since 0.1.0
@@ -33,7 +34,7 @@ class EventFacadeAuthorizationTest
         when(access.requireEventCreationPermission("member", 42L))
                 .thenThrow(new EventGroupAccessDeniedException());
         OffsetDateTime start = OffsetDateTime.now(ZoneOffset.UTC).plusDays(2);
-        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator());
+        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator(), mock(UserLookupFacade.class));
         CreateEventInput input = new CreateEventInput("Florbal", null, "Hall", start,
                 start.plusHours(1), start.minusDays(1), null);
 

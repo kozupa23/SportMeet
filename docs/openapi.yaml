@@ -455,7 +455,7 @@ paths:
         The author is derived from the session; the organizer is not automatically registered as attending.
         Time fields are OffsetDateTime values. The start and registration deadline must be strictly
         in the future; deadline must precede start and end must follow start.
-        The Location header identifies the new event; a GET event detail endpoint is not yet implemented.
+        The Location header identifies the new event; the event detail is available through GET.
       parameters:
         - name: groupId
           in: path
@@ -472,7 +472,7 @@ paths:
           description: Event created with status PLANNED
           headers:
             Location:
-              description: URI identifying the created event (GET not yet implemented)
+              description: URI identifying the created event
               schema: { type: string, format: uri-reference }
           content:
             application/json:
@@ -495,6 +495,32 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetail' }
+  /api/v1/groups/{groupId}/events/{eventId}:
+    get:
+      tags: [Events]
+      summary: Read the current detail of a single valid event
+      description: Requires an active account and active membership in a valid group, regardless of visibility. Returns the stored status without writes.
+      parameters:
+        - { name: groupId, in: path, required: true, schema: { type: integer, format: int64 } }
+        - { name: eventId, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200':
+          description: Current event detail
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventDetailResponse' }
+        '400': { description: Invalid identifier format }
+        '401': { description: Not authenticated }
+        '403': { description: Inactive account or insufficient membership }
+        '404':
+          description: Group or event unavailable
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '500': { description: Unexpected technical failure }
   /api/v1/groups/{id}/members/{userId}:
     delete:
       tags: [Groups]
@@ -681,6 +707,29 @@ components:
         registrationDeadline: { type: string, format: date-time }
         capacityLimit: { type: integer, format: int32, nullable: true }
         status: { $ref: '#/components/schemas/EventStatus' }
+    EventDetailResponse:
+      type: object
+      required: [id, groupId, author, title, description, place, startsAt, endsAt, registrationDeadline, capacityLimit, status, cancelledAt, completedAt, version]
+      properties:
+        id: { type: integer, format: int64 }
+        groupId: { type: integer, format: int64 }
+        author:
+          type: object
+          required: [userId, displayName]
+          properties:
+            userId: { type: integer, format: int64 }
+            displayName: { type: string }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        place: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        registrationDeadline: { type: string, format: date-time }
+        capacityLimit: { type: integer, format: int32, nullable: true, minimum: 1, description: Null means unlimited }
+        status: { $ref: '#/components/schemas/EventStatus' }
+        cancelledAt: { type: string, format: date-time, nullable: true }
+        completedAt: { type: string, format: date-time, nullable: true }
+        version: { type: integer, format: int64 }
     CsrfResponse:
       type: object
       required: [headerName, token]
