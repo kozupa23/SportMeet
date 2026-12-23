@@ -1,6 +1,7 @@
 package cz.osu.sportmeet.event.api;
 
 import cz.osu.sportmeet.common.application.InvalidInputException;
+import cz.osu.sportmeet.event.application.exception.EventNotFoundException;
 import cz.osu.sportmeet.group.api.access.EventActorInactiveException;
 import cz.osu.sportmeet.group.api.access.EventGroupAccessDeniedException;
 import cz.osu.sportmeet.group.api.access.EventGroupNotFoundException;
@@ -16,7 +17,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
- * Maps expected event creation failures to safe HTTP Problem Details.
+ * Maps expected event operation failures to safe HTTP Problem Details.
  *
  * @author Pavel Kozumplik
  * @since 0.1.0
@@ -95,6 +96,18 @@ public final class EventExceptionHandler
     public ResponseEntity<ProblemDetail> conflict(ConcurrencyFailureException exception)
     {
         return problem(HttpStatus.CONFLICT, "Group modified concurrently", "Please retry the operation.");
+    }
+
+    /**
+     * Reports an unavailable event without revealing its existence in another group.
+     *
+     * @param exception unavailable event
+     * @return HTTP 404 response
+     */
+    @ExceptionHandler(EventNotFoundException.class)
+    public ResponseEntity<ProblemDetail> eventNotFound(EventNotFoundException exception)
+    {
+        return problem(HttpStatus.NOT_FOUND, "Event not found", exception.getMessage());
     }
 
     private static ResponseEntity<ProblemDetail> problem(HttpStatus status, String title, String detail)

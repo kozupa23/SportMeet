@@ -2,10 +2,15 @@ package cz.osu.sportmeet.event.api;
 
 import com.google.common.base.Preconditions;
 import cz.osu.sportmeet.event.api.dto.CreateEventRequest;
+import cz.osu.sportmeet.event.api.dto.EventAuthorResponse;
+import cz.osu.sportmeet.event.api.dto.EventDetailResponse;
 import cz.osu.sportmeet.event.api.dto.EventResponse;
 import cz.osu.sportmeet.event.application.dto.CreateEventInput;
 import cz.osu.sportmeet.event.application.dto.CreatedEvent;
+import cz.osu.sportmeet.event.application.dto.EventDetail;
 import org.jspecify.annotations.NullMarked;
+
+import java.time.ZoneOffset;
 
 /**
  * Maps event REST transport types to and from application contracts.
@@ -48,5 +53,22 @@ public final class EventApiMapper
         return new EventResponse(event.id(), event.groupId(), event.authorId(), event.title(), event.description(),
                 event.place(), event.startsAt(), event.endsAt(), event.registrationDeadline(),
                 event.capacityLimit(), event.status());
+    }
+
+    /**
+     * Maps the current detail to its REST representation with UTC timestamps.
+     *
+     * @param event current event detail
+     * @return HTTP response data
+     */
+    public static EventDetailResponse toResponse(EventDetail event)
+    {
+        Preconditions.checkNotNull(event, "event must not be null");
+
+        return new EventDetailResponse(event.id(), event.groupId(), new EventAuthorResponse(event.author().id(), event.author().displayName()),
+                event.title(), event.description(), event.place(), event.startsAt().withOffsetSameInstant(ZoneOffset.UTC),
+                event.endsAt().withOffsetSameInstant(ZoneOffset.UTC), event.registrationDeadline().withOffsetSameInstant(ZoneOffset.UTC),
+                event.capacityLimit(), event.status(), event.cancelledAt() == null ? null : event.cancelledAt().withOffsetSameInstant(ZoneOffset.UTC),
+                event.completedAt() == null ? null : event.completedAt().withOffsetSameInstant(ZoneOffset.UTC), event.version());
     }
 }
