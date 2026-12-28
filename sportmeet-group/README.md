@@ -73,6 +73,7 @@ Detail požadavků, odpovědí a stavových kódů je v [dokumentaci REST API](.
 - `GroupExceptionHandler` – převod chyb na `ProblemDetail`, platí pouze pro `GroupController` a `CurrentUserGroupsController`.
 - `GroupFacade` / `GroupFacadeImpl` – use casy založení, detailu a úpravy skupiny, přidání a odebrání člena a přehledu mých skupin, transakce a koordinace ostatních komponent.
 - `GroupAccess` – zjistí ID přihlášeného aktivního uživatele, jeho aktuální roli ve skupině a zda skupinu vůbec smí vidět (`visibleRole`); o tom, co role smí, rozhodují jednotlivé use casy.
+- `GroupMembershipLookupFacade` (`api.access`) / `GroupMembershipLookupFacadeImpl` – veřejný čtecí kontrakt pro jiné moduly: `findAccessLevel(groupId, userId)` vrátí `GroupAccessLevel` `MEMBER`, `PUBLIC_NON_MEMBER`, `PRIVATE_NON_MEMBER`, nebo `UNAVAILABLE` (skupina neexistuje či je zneplatněná). Nevyhazuje výjimku, o přístupu rozhoduje volající, a nic nezapisuje (na rozdíl od `GroupEventAccessFacade` nezvyšuje `version` skupiny). Nezjišťuje, jestli je účet aktivní. Dnes ho používá `sportmeet-discussion`.
 - `GroupValidator` – ořezání a validace názvu a popisu, výchozí viditelnost.
 - `GroupHistoryRecorder` – zapisuje každou změněnou vlastnost skupiny (`GroupAttributeChanged`) i změnu členství (`MembershipChanged`) do `T_GROUP_HISTORY` ve stejné transakci jako změnu.
 - `GroupRepository.findForMembershipChangeByIdAndValidTrue()` – načte skupinu pro změnu členství s `OPTIMISTIC_FORCE_INCREMENT`: při commitu zvýší a zkontroluje `version` skupiny, takže dvě souběžné změny členů téže skupiny nemohou projít obě. Každá operace, která mění členství, musí skupinu načíst přes tuto metodu, a to jako první načtení skupiny v transakci.
@@ -243,7 +244,7 @@ Skupina se načítá jako první v transakci přes `findForMembershipChangeByIdA
 
 Oprávnění plynoucí z členství se vyhodnocuje z aktuálního členství v databázi při každém požadavku (`GroupAccess`, `MembershipRepository`); nic se necachuje a neexistují žádné realtime kanály. Odebraný uživatel proto okamžitě ztrácí přístup, i když zůstává přihlášený: soukromá skupina mu vrací `404`, u veřejné vidí jen základní údaje a skupina mizí z přehledu „moje skupiny“. Jeho účet, session ani členství v jiných skupinách se nemění. Kód se kvůli tomu neměnil, chování pokrývají testy.
 
-Budoucí moduly (akce, diskuze, notifikace a dobrovolný odchod LEAVE) musí aktuální členství ověřovat přes `GroupAccess`, ne vlastní kopií dat. Dopady odebrání člena na ně (například na organizované akce, účast, diskuzní příspěvky a notifikace) se schvalují v use casech těchto modulů; tato story je neimplementuje.
+Budoucí moduly (akce, diskuze, notifikace a dobrovolný odchod LEAVE) musí aktuální členství ověřovat přes veřejný kontrakt v `group.api.access` (uvnitř modulu `GroupAccess`), ne vlastní kopií dat. Čtení diskuzí to tak dělá přes `GroupMembershipLookupFacade`. Dopady odebrání člena na ně (například na organizované akce, účast, diskuzní příspěvky a notifikace) se schvalují v use casech těchto modulů; tato story je neimplementuje.
 
 ### Moje skupiny (`GET /api/v1/users/me/groups`)
 

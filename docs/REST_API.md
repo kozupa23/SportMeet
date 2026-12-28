@@ -25,6 +25,8 @@
 | POST | `/api/v1/groups/{id}/members` | group | ano | **ano** | 201 JSON |
 | GET | `/api/v1/users/me/groups` | group | ano | ne | 200 JSON |
 | POST | `/api/v1/groups/{groupId}/events` | event | ano | **ano** | 201 JSON + Location |
+| GET | `/api/v1/groups/{groupId}/events/{eventId}/discussion` | discussion | ano | ne | 200 JSON |
+| GET | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments` | discussion | ano | ne | 200 JSON |
 
 
 *Odhlášení je bezpečnostní operace nad aktuální session; jeho přesná odezva bez platného přihlášení závisí na zpracování Spring Security a není samostatně deklarována controllerem. Pro FE doporučujeme volat ho z přihlášeného stavu.*
@@ -38,7 +40,7 @@
 - **Časy:** JSON datumy jsou serializované `OffsetDateTime`, tedy ISO-8601 s offsetem, např. `2026-11-23T19:30:00Z`. `updatedAt` může být `null`.
 - **Chybové odpovědi:** validační/konfliktní chyby z `sportmeet-user` a validační, autorizační, „nenalezeno“ a konfliktní chyby z `sportmeet-group` mají formát Spring `ProblemDetail` (typicky `type`, `title`, `status`, `detail`, případně `instance`). Bezpečnostní `401/403` a neúspěšné přihlášení mohou mít **prázdné tělo**. FE nesmí automaticky předpokládat JSON u všech chyb.
 - **Nedokumentované endpointy:** například ověření e-mailu a obecné `GET /api/v1/users/{id}` **nejsou implementované**. Stejně tak nejsou implementované výpis a zrušení skupiny, změna role ani zobrazení historie skupiny (`GET /api/v1/groups`, `DELETE /api/v1/groups/{id}` apod.). `Location` hlavička registrace sice na `/api/v1/users/{id}` odkazuje, ale neimplikuje existenci GET endpointu.
-- **Chybové odpovědi:** validační/konfliktní chyby z `sportmeet-user` a validační, autorizační, „nenalezeno“ a konfliktní chyby z `sportmeet-group` a chyby vytvoření akce z `sportmeet-event` mají formát Spring `ProblemDetail` (typicky `type`, `title`, `status`, `detail`, případně `instance`). Bezpečnostní `401/403` a neúspěšné přihlášení mohou mít **prázdné tělo**. FE nesmí automaticky předpokládat JSON u všech chyb.
+- **Chybové odpovědi:** validační/konfliktní chyby z `sportmeet-user` a validační, autorizační, „nenalezeno“ a konfliktní chyby z `sportmeet-group` a chyby vytvoření akce z `sportmeet-event` a chyby čtení diskuze z `sportmeet-discussion` mají formát Spring `ProblemDetail` (typicky `type`, `title`, `status`, `detail`, případně `instance`). Bezpečnostní `401/403` a neúspěšné přihlášení mohou mít **prázdné tělo**. FE nesmí automaticky předpokládat JSON u všech chyb.
 
 ## 1. Získání CSRF tokenu
 
@@ -644,7 +646,128 @@ Pořadí kontrol (záměrně, aby se neoprávněný nic nedozvěděl): přihlá�
 
 **Co se stane s daty.** Řádek členství se fyzicky nemaže: stav `ACTIVE` se změní na `ENDED`, vyplní se `ENDED_AT` a členství zůstane technicky platné; role, skupina, uživatel a čas vzniku se nemění. Vznikne právě jeden záznam historie. Účet odebraného uživatele ani jeho členství v jiných skupinách se nemění. Dva souběžné pokusy odebrat téhož člena nikdy neuspějí oba: druhý skončí `409` (`Group modified concurrently`, nebo `Membership already ended`, přijde-li až po dokončení prvního). Odebraného uživatele lze později přidat znovu (sekce 12): vznikne nové členství a staré zůstane jako historie.
 
-**Dopad na přístup odebraného.** Oprávnění se vyhodnocuje z aktuálního členství při každém požadavku, takže odebraný uživatel ztrácí oprávnění plynoucí z členství okamžitě, i když zůstává přihlášený. Soukromá skupina mu vrací `404`, u veřejné skupiny vidí jen základní údaje (`myRole` a `members` jsou `null`) a skupina zmizí z přehledu „moje skupiny“ (sekce 13). Jeho session, účet i ostatní skupiny dál fungují. Dopady na akce, diskuze a notifikace zatím nejsou implementované.
+**Dopad na přístup odebraného.** Oprávnění se vyhodnocuje z aktuálního členství při každém požadavku, takže odebraný uživatel ztrácí oprávnění plynoucí z členství okamžitě, i když zůstává přihlášený. Soukromá skupina mu vrací `404`, u veřejné skupiny vidí jen základní údaje (`myRole` a `members` jsou `null`) a skupina zmizí z přehledu „moje skupiny“ (sekce 13). Jeho session, účet i ostatní skupiny dál fungují. Ztrácí i možnost číst diskuze u akcí skupiny (sekce 15). Dopady na akce, diskuzní příspěvky a notifikace zatím nejsou implementované.
+
+## 15. Diskuze u sportovní akce (US-07-01)
+
+Organizační domluva k jednomu termínu: diskuze akce obsahuje vlákna, vlákno komentáře a komentář odpovědi. Zatím jde **jen o čtení**; zakládání diskuzí a vláken, psaní a odpovídání přes API neexistuje.
+
+Pravidlo čtení (jen aktivní členové), čitelnost zrušených a dokončených akcí a skrývání neplatných komentářů jsou **předběžné**, dokud je tým nepotvrdí v KAN-481 (viz [README modulu diskuzí](../sportmeet-discussion/README.md)).
+
+Oba endpointy vyžadují přihlášení, CSRF token nepotřebují a nic nezapisují. Číst smí jen **aktuální člen skupiny**, všechny role stejně; viditelnost `PUBLIC` čtení nedává. Oprávnění se ověřuje znovu při každém požadavku, takže ztráta členství se projeví hned, i uprostřed stránkování. Na stavu akce nezáleží: zrušenou a dokončenou akci číst lze, neplatnou ne.
+
+### Diskuze a seznam vláken
+
+**GET** `/api/v1/groups/{groupId}/events/{eventId}/discussion?page=0&size=20` · vyžaduje přihlášení · bez request body.
+
+| Parametr | Kde | Typ | Výchozí | Popis |
+|---|---|---|---|---|
+| `groupId` | path | integer (int64) | – | ID skupiny |
+| `eventId` | path | integer (int64) | – | ID akce této skupiny |
+| `page` | query | integer | `0` | ≥ 0; stránkování vláken od nuly |
+| `size` | query | integer | `20` | 1–100 |
+
+**200 OK:**
+
+```json
+{
+  "eventId": 12,
+  "eventTitle": "Úterní trénink",
+  "discussionId": 5,
+  "threads": {
+    "content": [
+      { "id": 7, "title": "Doprava", "author": { "id": 3, "displayName": "Petr" }, "createdAt": "2026-12-20T17:05:00Z" }
+    ],
+    "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
+  }
+}
+```
+
+Vlákna jsou od nejnovějších podle času vzniku, při shodě podle ID. `eventTitle` říká, ke které akci diskuze patří. Autor obsahuje jen `id` a `displayName`, nikdy login ani e-mail. Časy jsou v UTC (ISO-8601).
+
+**Diskuze nevznikla × je prázdná.** V obou případech je odpověď `200` a `threads.content` je prázdné pole; liší se jen `discussionId`:
+
+| Situace | `discussionId` | `threads.content` |
+|---|---|---|
+| Diskuze u akce ještě nevznikla | `null` | `[]` |
+| Diskuze existuje, ale nemá žádné vlákno | číslo | `[]` |
+
+Čtením se diskuze nezakládá.
+
+### Komentáře a odpovědi
+
+**GET** `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments?parentId=&cursor=&size=20` · vyžaduje přihlášení · bez request body.
+
+| Parametr | Kde | Typ | Výchozí | Popis |
+|---|---|---|---|---|
+| `groupId`, `eventId` | path | integer (int64) | – | skupina a její akce |
+| `threadId` | path | integer (int64) | – | ID vlákna z diskuze této akce |
+| `parentId` | query | integer (int64) | – | bez něj kořenové komentáře vlákna, s ním přímé odpovědi na daný komentář |
+| `cursor` | query | string | – | `nextCursor` z předchozí odpovědi; bez něj (nebo prázdný) se začíná od nejnovějších |
+| `size` | query | integer | `20` | 1–100 |
+
+**200 OK:**
+
+```json
+{
+  "content": [
+    {
+      "id": 41, "threadId": 7, "parentId": null, "content": "Kde je sraz?",
+      "author": { "id": 3, "displayName": "Petr" }, "createdAt": "2026-12-20T17:06:00Z", "replyCount": 2
+    }
+  ],
+  "nextCursor": "MTc2N…"
+}
+```
+
+- Komentáře jsou na všech úrovních od nejnovějších podle času vzniku, při shodě podle ID. Frontend si je může otočit.
+- `replyCount` je počet **přímých** platných odpovědí, ne celé větve.
+- Neplatný komentář se ve výpisu nenabízí a do `replyCount` se nepočítá, takže se k jeho větvi z výpisu nedá dostat. Kontroluje se ale jen přímý rodič (`parentId`), ne všichni předci: kdo zná ID odpovědi hlouběji pod neplatným komentářem a smí diskuzi číst, její odpovědi načte.
+- `nextCursor` je `null`, když starší komentáře na dané úrovni už nejsou.
+- Vlákno bez komentářů vrací `content: []` a `nextCursor: null`.
+
+### Načítání po úrovních krok za krokem
+
+Komentáře se nenačítají jako celý strom, ale po jedné úrovni. Odpověď se tak nikdy nenačte bez svého rodiče, hloubka není omezená a velikost jedné odpovědi serveru má strop `size`.
+
+1. `GET …/events/12/discussion` → seznam vláken.
+2. Uživatel otevře vlákno 7: `GET …/discussion/threads/7/comments` → kořenové komentáře. Komentář 41 má `replyCount: 2`, frontend u něj nabídne „zobrazit odpovědi (2)“.
+3. Uživatel odpovědi rozbalí: `GET …/threads/7/comments?parentId=41` → přímé odpovědi na komentář 41, každá se svým `replyCount`.
+4. Pro hlubší úroveň se krok 3 opakuje s `parentId` příslušné odpovědi.
+5. Starší komentáře téže úrovně: stejný požadavek se stejným `threadId` a `parentId` a s `cursor` = `nextCursor` z poslední odpovědi. Opakuje se, dokud `nextCursor` není `null`.
+
+### Zacházení s kurzorem
+
+- Kurzor je **neprůhledný řetězec**: klient ho nevykládá, neskládá ani neupravuje, jen ho pošle zpět (v URL, kódování je URL-safe).
+- Patří k jednomu seznamu: posílá se se stejným `threadId` a `parentId`. Každá rozbalená větev má vlastní `nextCursor`.
+- Nové komentáře přidané mezi dvěma stránkami nezpůsobí duplicity ani vynechání starších; uvidí se po novém načtení od začátku (bez `cursor`).
+- Kurzor nenese žádné oprávnění: přístup, vlákno i rodič se ověřují při každém požadavku znovu.
+
+### Chyby
+
+| Stav | `title` | Kdy | `detail` |
+|---|---|---|---|
+| **400** | `Invalid discussion request` | `groupId`, `eventId`, `threadId` nebo `parentId` není číslo | `Identifiers must be numbers.` |
+| **400** | `Invalid discussion request` | `page` nebo `size` není číslo | `Paging parameters must be numbers.` |
+| **400** | `Invalid discussion request` | `size` mimo 1–100 | `Page size must be between 1 and 100.` |
+| **400** | `Invalid discussion request` | záporné `page` | `Page must not be negative.` |
+| **400** | `Invalid discussion request` | příliš velké `page` (offset `page * size` přesahuje rozsah int) | `Page is too large.` |
+| **400** | `Invalid discussion request` | poškozený `cursor` | `Cursor is invalid.` |
+| **401** | – | uživatel není přihlášen | bez těla |
+| **403** | `User account not active` | účet přihlášeného uživatele už není `ACTIVE` | přesné znění nezaručujeme |
+| **403** | `Operation not allowed` | nečlen veřejné skupiny | `You are not allowed to read this discussion.` |
+| **404** | `Group not found` | skupina neexistuje, je neplatná, nebo je soukromá a uživatel v ní není | `Group not found.` |
+| **404** | `Event not found` | akce neexistuje, je neplatná, nebo patří jiné skupině | `Event not found.` |
+| **404** | `Thread not found` | vlákno neexistuje, je neplatné, nebo nepatří do platné diskuze této akce (jen komentáře) | `Thread not found.` |
+| **404** | `Comment not found` | `parentId` neexistuje, je neplatný, nebo patří jinému vláknu (jen komentáře) | `Comment not found.` |
+
+Chyby mají formát `ProblemDetail`, texty neobsahují zaslané hodnoty.
+
+**Pořadí kontrol** (záměrné): přihlášení → tvar parametrů → aktivní účet → skupina a členství → akce → diskuze → vlákno → rodič → obsah. Nečlen proto dostane stejnou odpověď pro existující i neexistující akci. Účet, který přestal být aktivní, obvykle odmítne už bezpečnostní filtr aplikace ještě před kontrolou parametrů; stav i `title` jsou stejné.
+
+### Upozornění pro frontend
+
+`content` komentáře, `title` vlákna, `eventTitle` i `displayName` jsou **nedůvěryhodný text od uživatelů**. API je vrací tak, jak jsou uložené, bez escapování a bez odstraňování HTML. Vykreslujte je jako prostý text (v Reactu běžné `{comment.content}`), nikdy přes `dangerouslySetInnerHTML` ani `innerHTML`.
 
 ## Typický scénář pro frontend a API testy
 
@@ -660,8 +783,9 @@ Pořadí kontrol (záměrně, aby se neoprávněný nic nedozvěděl): přihlá�
 10. `PATCH` na stejnou URL jako JSON s CSRF a s `version` z detailu → `200`, upravená skupina s novou `version`.
 11. `POST` na `{URL skupiny}/members` s loginem jiného registrovaného uživatele a s CSRF → `201`, detail skupiny s novým členem.
 12. `GET /api/v1/users/me/groups` → `200`, skupina je v přehledu s `myRole` = `OWNER`.
-13. `DELETE` na `{URL skupiny}/members/{userId}` přidaného člena s CSRF → `200`, detail skupiny bez odebraného člena a s `version` zvýšenou o jedna.
-14. `POST /api/v1/auth/logout` s CSRF → `204`; opakovaný `GET /api/v1/auth/session` → `401`.
+13. `GET /api/v1/groups/{groupId}/events/{eventId}/discussion` pro akci založenou podle sekce „Vytvoření jednorázové sportovní akce“ → `200` s `discussionId: null` a prázdným seznamem vláken (diskuzi zatím nelze založit přes API, viz sekce 15).
+14. `DELETE` na `{URL skupiny}/members/{userId}` přidaného člena s CSRF → `200`, detail skupiny bez odebraného člena a s `version` zvýšenou o jedna.
+15. `POST /api/v1/auth/logout` s CSRF → `204`; opakovaný `GET /api/v1/auth/session` → `401`.
 
 ## Údržba dokumentace
 

@@ -6,6 +6,8 @@
 
 Modul vlastní ukládání a pravidla akcí. Oprávnění a stav členství zjišťuje pouze prostřednictvím veřejného kontraktu modulu `sportmeet-group`; nepoužívá jeho interní JPA entity ani repository. Autentizaci session a kontrolu CSRF zajišťuje `sportmeet-app`.
 
+Ostatním modulům nabízí kontrakt `cz.osu.sportmeet.event.api.access.EventLookupFacade`: `findValidEvent(groupId, eventId)` vrátí ID a název (`EventSummary`) platné akce dané skupiny, jinak nic. Stav akce nerozhoduje a volání nic nezapisuje. Oprávnění neověřuje, to je věc volajícího; dnes ho používá `sportmeet-discussion`.
+
 ## Struktura a vrstvy
 
 Základní package: `cz.osu.sportmeet.event`.
@@ -14,6 +16,7 @@ Základní package: `cz.osu.sportmeet.event`.
 src/
 ├── main/java/cz/osu/sportmeet/event/
 │   ├── api/                        # REST controller, mapování DTO a HTTP chyb
+│   │   ├── access/                 # EventLookupFacade, EventSummary (pro jiné moduly)
 │   │   └── dto/                    # CreateEventRequest, EventResponse
 │   ├── application/                # EventFacade, EventFacadeImpl
 │   │   ├── dto/                    # CreateEventInput, CreatedEvent
@@ -94,6 +97,7 @@ Aktuální čas se získává jako `OffsetDateTime.now(ZoneOffset.UTC)`; `EventF
 - `EventValidator` – normalizace údajů a časová/kapacitní pravidla založení akce.
 - `Event` – JPA entita s počátečním stavem, auditními údaji `DataInfo` a verzí `@Version`.
 - `EventRepository` – persistence do `T_EVENT`.
+- `EventLookupFacade` / `EventLookupFacadeImpl` – veřejné vyhledání platné akce skupiny pro jiné moduly.
 - `GroupEventAccessFacade` – veřejné rozhraní v modulu `sportmeet-group` pro ověření práva založit akci.
 
 ## Závislosti a hranice modulů
