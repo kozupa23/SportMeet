@@ -1,0 +1,271 @@
+package cz.osu.sportmeet.discussion.application;
+
+import cz.osu.sportmeet.common.application.InvalidInputException;
+import cz.osu.sportmeet.common.persistence.DataInfo;
+import cz.osu.sportmeet.discussion.application.dto.EventDiscussion;
+import cz.osu.sportmeet.discussion.application.dto.CommentPage;
+import cz.osu.sportmeet.discussion.application.dto.CommentView;
+import cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedException;
+import cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException;
+import cz.osu.sportmeet.discussion.persistence.entity.Discussion;
+import cz.osu.sportmeet.discussion.persistence.entity.DiscussionComment;
+import cz.osu.sportmeet.discussion.persistence.entity.DiscussionThread;
+import cz.osu.sportmeet.discussion.persistence.repository.DiscussionCommentRepository;
+import cz.osu.sportmeet.discussion.persistence.repository.DiscussionRepository;
+import cz.osu.sportmeet.discussion.persistence.repository.DiscussionThreadRepository;
+import cz.osu.sportmeet.discussion.persistence.repository.ReplyCount;
+import cz.osu.sportmeet.event.api.access.EventSummary;
+import cz.osu.sportmeet.user.api.lookup.UserLookupFacade;
+import cz.osu.sportmeet.user.api.lookup.UserSummary;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+/**
+ * Tests reading the discussion of an event and its comments.
+ *
+ * @author Radek Smiga
+ * @since 0.1.0
+ */
+@NullMarked
+class DiscussionFacadeImplTest
+{
+    private static final String LOGIN = "reader";
+    private static final long GROUP_ID = 2L;
+    private static final long EVENT_ID = 3L;
+    private static final long THREAD_ID = 4L;
+    private static final OffsetDateTime CREATED = OffsetDateTime.parse("2026-12-20T17:05:00Z");
+
+    private final EventDiscussionAccess access = mock(EventDiscussionAccess.class);
+    private final DiscussionRepository discussions = mock(DiscussionRepository.class);
+    private final DiscussionThreadRepository threads = mock(DiscussionThreadRepository.class);
+    private final DiscussionCommentRepository comments = mock(DiscussionCommentRepository.class);
+    private final UserLookupFacade users = mock(UserLookupFacade.class);
+    private final DiscussionFacade facade = new DiscussionFacadeImpl(access, discussions, threads, comments, users);
+
+    @Test
+    void deniedAccessReadsNoDiscussionData()
+    {
+        DiscussionAccessDeniedException denied = new DiscussionAccessDeniedException();
+        when(access.requireReadAccess(LOGIN, GROUP_ID, EVENT_ID)).thenThrow(denied);
+
+        assertThatThrownBy(() -> facade.getEventDiscussion(LOGIN, GROUP_ID, EVENT_ID, 0, 20)).isSameAs(denied);
+        verifyNoInteractions(discussions, threads, users);
+    }
+
+    @Test
+    void missingDiscussionIsReportedWithoutCreatingOne()
+    {
+        allowAccess();
+        when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(EVENT_ID)).thenReturn(List.of());
+
+        EventDiscussion result = facade.getEventDiscussion(LOGIN, GROUP_ID, EVENT_ID, 0, 20);
+
+        assertThat(result.eventId()).isEqualTo(EVENT_ID);
+        assertThat(result.eventTitle()).isEqualTo("Training");
+        assertThat(result.discussionId()).isNull();
+        assertThat(result.threads().content()).isEmpty();
+        assertThat(result.threads().totalElements()).isZero();
+        verify(discussions, never()).save(any());
+        verifyNoInteractions(threads);
+    }
+
+    @Test
+    void severalValidDiscussionsAreInconsistentData()
+    {
+        allowAccess();
+        when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(EVENT_ID))
+                .thenReturn(List.of(mock(Discussion.class), mock(Discussion.class)));
+
+        assertThatThrownBy(() -> facade.getEventDiscussion(LOGIN, GROUP_ID, EVENT_ID, 0, 20))
+                .isInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(threads);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "-1, 20, Page must not be negative.",
+            "0, 0, Page size must be between 1 and 100.",
+            "0, 101, Page size must be between 1 and 100.",
+            "2147483647, 100, Page is too large."})
+    void invalidPagingIsRejectedBeforeAccessCheck(int page, int size, String message)
+    {
+        assertThatThrownBy(() -> facade.getEventDiscussion(LOGIN, GROUP_ID, EVENT_ID, page, size))
+                .isInstanceOf(InvalidInputException.class)
+                .hasMessage(message);
+        verifyNoInteractions(access, discussions, threads, users);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 100})
+    void boundaryPageSizesAreAccepted(int size)
+    {
+        allowAccess();
+        Discussion discussion = mock(Discussion.class);
+        when(discussion.getId()).thenReturn(5L);
+        when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(EVENT_ID)).thenReturn(List.of(discussion));
+        when(threads.findByDiscussionIdAndValidTrue(eq(5L), any(Pageable.class)))
+                .thenAnswer(call -> Page.empty(call.getArgument(1, Pageable.class)));
+
+        EventDiscussion result = facade.getEventDiscussion(LOGIN, GROUP_ID, EVENT_ID, 0, size);
+
+        assertThat(result.discussionId()).isEqualTo(5L);
+        assertThat(result.threads().size()).isEqualTo(size);
+    }
+
+    @Test
+    void deniedAccessReadsNoComments()
+    {
+        DiscussionAccessDeniedException denied = new DiscussionAccessDeniedException();
+        when(access.requireReadAccess(LOGIN, GROUP_ID, EVENT_ID)).thenThrow(denied);
+
+        assertThatThrownBy(() -> listRoots(null, 20)).isSameAs(denied);
+        verifyNoInteractions(discussions, threads, comments, users);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+            "NULL; 0; Page size must be between 1 and 100.",
+            "NULL; 101; Page size must be between 1 and 100.",
+            "%%%; 20; Cursor is invalid."}, delimiter = ';', nullValues = "NULL")
+    void invalidSizeOrCursorIsRejectedBeforeAccessCheck(@Nullable String cursor, int size, String message)
+    {
+        assertThatThrownBy(() -> listRoots(cursor, size))
+                .isInstanceOf(InvalidInputException.class)
+                .hasMessage(message);
+        verifyNoInteractions(access, discussions, threads, comments, users);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 100})
+    void boundaryCommentPageSizesAreAccepted(int size)
+    {
+        allowThread();
+        when(comments.findRootsBefore(eq(THREAD_ID), any(), any(), eq(Limit.of(size + 1)))).thenReturn(List.of());
+
+        assertThat(listRoots(null, size).content()).isEmpty();
+    }
+
+    @Test
+    void threadIsUnknownWhenTheEventHasNoDiscussion()
+    {
+        allowAccess();
+        when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(EVENT_ID)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> listRoots(null, 20)).isInstanceOf(DiscussionThreadNotFoundException.class);
+        verifyNoInteractions(threads, comments, users);
+    }
+
+    @Test
+    void extraRowOnlySignalsAnotherPage()
+    {
+        allowThread();
+        List<DiscussionComment> rows = List.of(comment(30L, 8L), comment(20L, 8L), comment(10L, 8L));
+        when(comments.findRootsBefore(eq(THREAD_ID), any(), any(), eq(Limit.of(3)))).thenReturn(rows);
+        when(comments.countValidReplies(List.of(30L, 20L))).thenReturn(List.of(new ReplyCount(20L, 4)));
+        when(users.findUserSummaries(Set.of(8L))).thenReturn(List.of(new UserSummary(8L, "Petr")));
+
+        CommentPage page = listRoots(null, 2);
+
+        assertThat(page.content()).extracting(CommentView::id).containsExactly(30L, 20L);
+        assertThat(page.content()).extracting(CommentView::replyCount).containsExactly(0L, 4L);
+        assertThat(page.nextCursor()).isEqualTo(new CommentCursor(CREATED, 20L).encode());
+    }
+
+    @Test
+    void emptyLevelNeedsNoFollowUpQueries()
+    {
+        allowThread();
+        when(comments.findRootsBefore(eq(THREAD_ID), any(), any(), any())).thenReturn(List.of());
+
+        CommentPage page = listRoots(null, 20);
+
+        assertThat(page.content()).isEmpty();
+        assertThat(page.nextCursor()).isNull();
+        verify(comments, never()).countValidReplies(any());
+        verifyNoInteractions(users);
+    }
+
+    @Test
+    void repeatedAuthorsAreLoadedOnceByDistinctIds()
+    {
+        allowThread();
+        List<DiscussionComment> rows = List.of(comment(30L, 8L), comment(20L, 9L), comment(10L, 8L));
+        when(comments.findRootsBefore(eq(THREAD_ID), any(), any(), any())).thenReturn(rows);
+        when(users.findUserSummaries(Set.of(8L, 9L)))
+                .thenReturn(List.of(new UserSummary(8L, "Petr"), new UserSummary(9L, "Jana")));
+
+        CommentPage page = listRoots(null, 20);
+
+        assertThat(page.content()).extracting(view -> view.author().displayName())
+                .containsExactly("Petr", "Jana", "Petr");
+        verify(users).findUserSummaries(Set.of(8L, 9L));
+        verifyNoMoreInteractions(users);
+    }
+
+    @Test
+    void missingAuthorIsInconsistentData()
+    {
+        allowThread();
+        List<DiscussionComment> rows = List.of(comment(30L, 8L));
+        when(comments.findRootsBefore(eq(THREAD_ID), any(), any(), any())).thenReturn(rows);
+        when(users.findUserSummaries(Set.of(8L))).thenReturn(List.of());
+
+        assertThatThrownBy(() -> listRoots(null, 20)).isInstanceOf(IllegalStateException.class);
+    }
+
+    private CommentPage listRoots(@Nullable String cursor, int size)
+    {
+        return facade.listComments(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, null, cursor, size);
+    }
+
+    private void allowThread()
+    {
+        allowAccess();
+        Discussion discussion = mock(Discussion.class);
+        when(discussion.getId()).thenReturn(5L);
+        when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(EVENT_ID)).thenReturn(List.of(discussion));
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 5L))
+                .thenReturn(Optional.of(mock(DiscussionThread.class)));
+    }
+
+    private static DiscussionComment comment(long id, long authorId)
+    {
+        DiscussionComment comment = mock(DiscussionComment.class);
+        when(comment.getId()).thenReturn(id);
+        when(comment.getThreadId()).thenReturn(THREAD_ID);
+        when(comment.getAuthorId()).thenReturn(authorId);
+        when(comment.getContent()).thenReturn("Text");
+        when(comment.getDataInfo()).thenReturn(DataInfo.forSystemCreation(CREATED));
+
+        return comment;
+    }
+
+    private void allowAccess()
+    {
+        when(access.requireReadAccess(LOGIN, GROUP_ID, EVENT_ID))
+                .thenReturn(new EventSummary(EVENT_ID, "Training"));
+    }
+}

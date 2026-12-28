@@ -1,0 +1,88 @@
+package cz.osu.sportmeet.discussion.api;
+
+import com.google.common.base.Preconditions;
+import cz.osu.sportmeet.discussion.api.dto.CommentPageResponse;
+import cz.osu.sportmeet.discussion.api.dto.EventDiscussionResponse;
+import cz.osu.sportmeet.discussion.application.DiscussionFacade;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.security.Principal;
+
+/**
+ * Exposes reading of event discussions.
+ * The acting user is always taken from the authenticated session, never from the request.
+ *
+ * @author Radek Smiga
+ * @since 0.1.0
+ */
+@NullMarked
+@RestController
+@RequestMapping("/api/v1/groups/{groupId}/events/{eventId}/discussion")
+public final class EventDiscussionController
+{
+    private final DiscussionFacade discussionFacade;
+
+    /**
+     * Initializes the controller with the discussion facade.
+     *
+     * @param discussionFacade application contract for discussions
+     */
+    public EventDiscussionController(DiscussionFacade discussionFacade)
+    {
+        this.discussionFacade = Preconditions.checkNotNull(discussionFacade, "discussionFacade must not be null");
+    }
+
+    /**
+     * Returns the discussion of an event with one page of its threads, newest first.
+     *
+     * @param groupId   organizing group
+     * @param eventId   event identifier
+     * @param page      zero-based page index
+     * @param size      page size, 1 to 100
+     * @param principal signed-in user
+     * @return HTTP 200 response containing the discussion
+     */
+    @GetMapping
+    public ResponseEntity<EventDiscussionResponse> getEventDiscussion(@PathVariable Long groupId,
+                                                                      @PathVariable Long eventId,
+                                                                      @RequestParam(defaultValue = "0") int page,
+                                                                      @RequestParam(defaultValue = "20") int size,
+                                                                      Principal principal)
+    {
+        return ResponseEntity.ok(DiscussionApiMapper.toResponse(
+                discussionFacade.getEventDiscussion(principal.getName(), groupId, eventId, page, size)));
+    }
+
+    /**
+     * Returns one level of the comment tree of a thread, newest first: the top-level comments, or with
+     * {@code parentId} the direct replies of that comment.
+     *
+     * @param groupId   organizing group
+     * @param eventId   event identifier
+     * @param threadId  thread identifier
+     * @param parentId  comment whose replies are requested, may be absent
+     * @param cursor    cursor returned with the previous page, may be absent
+     * @param size      page size, 1 to 100
+     * @param principal signed-in user
+     * @return HTTP 200 response containing the page of comments
+     */
+    @GetMapping("/threads/{threadId}/comments")
+    public ResponseEntity<CommentPageResponse> listComments(@PathVariable Long groupId,
+                                                            @PathVariable Long eventId,
+                                                            @PathVariable Long threadId,
+                                                            @RequestParam(required = false) @Nullable Long parentId,
+                                                            @RequestParam(required = false) @Nullable String cursor,
+                                                            @RequestParam(defaultValue = "20") int size,
+                                                            Principal principal)
+    {
+        return ResponseEntity.ok(DiscussionApiMapper.toResponse(discussionFacade.listComments(principal.getName(),
+                groupId, eventId, threadId, parentId, cursor, size)));
+    }
+}

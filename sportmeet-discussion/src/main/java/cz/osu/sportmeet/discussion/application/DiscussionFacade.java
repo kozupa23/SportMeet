@@ -1,0 +1,67 @@
+package cz.osu.sportmeet.discussion.application;
+
+import cz.osu.sportmeet.discussion.application.dto.CommentPage;
+import cz.osu.sportmeet.discussion.application.dto.EventDiscussion;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Discussion use cases. They only read; nothing is created or modified.
+ *
+ * @author Radek Smiga
+ * @since 0.1.0
+ */
+@NullMarked
+public interface DiscussionFacade
+{
+    /**
+     * Returns the discussion of an event with one page of its threads, newest first. A discussion that has not
+     * been created yet is reported without an identifier and with no threads.
+     *
+     * @param login   login of the signed-in user
+     * @param groupId organizing group
+     * @param eventId event identifier
+     * @param page    zero-based page index
+     * @param size    page size, 1 to 100
+     * @return the discussion of the event
+     * @throws cz.osu.sportmeet.common.application.InvalidInputException if the paging is invalid
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionUserInactiveException if the account is
+     *         not active
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionGroupNotFoundException if the group is
+     *         unavailable to the user
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedException if the user is not
+     *         a member of a public group
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionEventNotFoundException if the group has
+     *         no such valid event
+     */
+    EventDiscussion getEventDiscussion(String login, Long groupId, Long eventId, int page, int size);
+
+    /**
+     * Returns one page of one level of the comment tree of a thread, newest first: the top-level comments, or the
+     * direct replies of a comment.
+     *
+     * @param login    login of the signed-in user
+     * @param groupId  organizing group
+     * @param eventId  event identifier
+     * @param threadId thread of the discussion of the event
+     * @param parentId comment whose direct replies are requested, or null for the top-level comments
+     * @param cursor   cursor returned with the previous page, or null or blank for the first page
+     * @param size     page size, 1 to 100
+     * @return the page of comments
+     * @throws cz.osu.sportmeet.common.application.InvalidInputException if the size or the cursor is invalid
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionUserInactiveException if the account is
+     *         not active
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionGroupNotFoundException if the group is
+     *         unavailable to the user
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedException if the user is not
+     *         a member of a public group
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionEventNotFoundException if the group has
+     *         no such valid event
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException if the discussion
+     *         of the event has no such valid thread
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException if the thread has
+     *         no such valid parent comment
+     */
+    CommentPage listComments(String login, Long groupId, Long eventId, Long threadId, @Nullable Long parentId,
+                             @Nullable String cursor, int size);
+}
