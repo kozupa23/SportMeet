@@ -43,3 +43,5 @@ Thumbs.db
 node_modules/
 # Claude Code
 CLAUDE.local.md
+docs/superpowers/
+.superpowers/
