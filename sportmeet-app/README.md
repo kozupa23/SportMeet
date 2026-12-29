@@ -123,7 +123,7 @@ Testy všech backendových modulů:
 
 HTTP, persistence a architektonické testy modulu jsou v `src/test`. Testovací konfigurace používá H2.
 
-Chování specifické pro PostgreSQL ověřuje `DiscussionPostgresTest`: spustí kontejner `postgres:17` přes Testcontainers a projde Flyway migrace včetně částečných unikátních indexů, omezení diskuzí a stránkování. Potřebuje běžící Docker; bez něj se přeskočí (`disabledWithoutDocker`), takže sestavení ho nevyžaduje. Že testy opravdu proběhly, je potřeba zkontrolovat ve výpisu (počet přeskočených).
+Chování specifické pro PostgreSQL ověřuje `DiscussionPostgresTest`: spustí kontejner `postgres:17` přes Testcontainers a projde Flyway migrace včetně částečných unikátních indexů, omezení diskuzí, stránkování, souběžné zakládání vláken a to, že se akce vrátí zpět, když diskuzi nejde uložit. Potřebuje běžící Docker; bez něj se přeskočí (`disabledWithoutDocker`), takže sestavení ho nevyžaduje. Že testy opravdu proběhly, je potřeba zkontrolovat ve výpisu (počet přeskočených).
 
 ## Úplný REST API kontrakt
 
