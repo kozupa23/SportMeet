@@ -8,6 +8,7 @@ import cz.osu.sportmeet.discussion.application.dto.CommentView;
 import cz.osu.sportmeet.discussion.application.dto.EventWriteAccess;
 import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedException;
+import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException;
 import cz.osu.sportmeet.discussion.persistence.entity.Discussion;
@@ -386,6 +387,83 @@ class DiscussionFacadeImplTest
         assertThatThrownBy(() -> facade.createComment(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, "Where?"))
                 .isInstanceOf(DiscussionThreadNotFoundException.class);
         verifyNoInteractions(threads, comments);
+    }
+
+    @Test
+    void addsReplyToTheGivenComment()
+    {
+        allowWriteAccess();
+        allowDiscussion();
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 5L))
+                .thenReturn(Optional.of(mock(DiscussionThread.class)));
+        DiscussionComment parent = DiscussionComment.createTopLevel(THREAD_ID, 9L, "Where?", CREATED);
+        ReflectionTestUtils.setField(parent, "id", 41L);
+        when(comments.findValidForReply(41L, THREAD_ID)).thenReturn(Optional.of(parent));
+        when(comments.save(any())).thenAnswer(call ->
+        {
+            DiscussionComment reply = call.getArgument(0);
+            ReflectionTestUtils.setField(reply, "id", 42L);
+
+            return reply;
+        });
+        when(users.findUserSummaries(Set.of(8L))).thenReturn(List.of(new UserSummary(8L, "Petr")));
+
+        CommentView result = facade.createReply(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, 41L, " Here \n");
+
+        ArgumentCaptor<DiscussionComment> saved = ArgumentCaptor.forClass(DiscussionComment.class);
+        verify(comments).save(saved.capture());
+        assertThat(saved.getValue().getAuthorId()).isEqualTo(8L);
+        OffsetDateTime createdAt = saved.getValue().getDataInfo().getCreated();
+        assertThat(result).isEqualTo(new CommentView(42L, THREAD_ID, 41L, "Here", new UserSummary(8L, "Petr"),
+                createdAt, 0));
+        assertThat(createdAt.getNano() % 1000).isZero();
+    }
+
+    @Test
+    void deniedWriteAccessWinsOverInvalidReply()
+    {
+        DiscussionAccessDeniedException denied = DiscussionAccessDeniedException.forContributing();
+        when(access.requireWriteAccess(LOGIN, GROUP_ID, EVENT_ID)).thenThrow(denied);
+
+        assertThatThrownBy(() -> facade.createReply(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, 41L, null))
+                .isSameAs(denied);
+        verifyNoInteractions(discussions, threads, comments, users);
+    }
+
+    @Test
+    void invalidReplyIsRejectedBeforeLookingForThePlace()
+    {
+        allowWriteAccess();
+
+        assertThatThrownBy(() -> facade.createReply(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, 41L, " \n "))
+                .isInstanceOf(InvalidInputException.class);
+        verifyNoInteractions(discussions, threads, comments);
+    }
+
+    @Test
+    void replyNeedsAThreadBeforeItsParent()
+    {
+        allowWriteAccess();
+        allowDiscussion();
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 5L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> facade.createReply(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, 41L, "Here"))
+                .isInstanceOf(DiscussionThreadNotFoundException.class);
+        verifyNoInteractions(comments);
+    }
+
+    @Test
+    void replyWithoutAValidParentIsNotStored()
+    {
+        allowWriteAccess();
+        allowDiscussion();
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 5L))
+                .thenReturn(Optional.of(mock(DiscussionThread.class)));
+        when(comments.findValidForReply(41L, THREAD_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> facade.createReply(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, 41L, "Here"))
+                .isInstanceOf(DiscussionCommentNotFoundException.class);
+        verify(comments, never()).save(any());
     }
 
     private CommentPage listRoots(@Nullable String cursor, int size)

@@ -5,10 +5,10 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Defines the request payload for adding a top-level comment.
+ * Defines the request payload for adding a top-level comment or a reply; the URL decides which of them is added.
  * The text is validated by the application only after the access check, so that a non-member learns nothing
  * from a missing text. Unknown properties are rejected; that includes a {@code parentId}, so that an intended
- * reply is never stored as a top-level comment.
+ * reply is never stored as a top-level comment or under a different comment than the URL says.
  *
  * @param content comment text, or null when it was not sent
  * @author Radek Smiga

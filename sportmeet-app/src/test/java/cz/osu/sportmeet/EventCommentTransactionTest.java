@@ -9,7 +9,8 @@ import cz.osu.sportmeet.user.persistence.entity.User;
 import cz.osu.sportmeet.user.persistence.repository.UserRepository;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -27,8 +28,8 @@ import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.Mockito.doAnswer;
 
 /**
- * A comment that was already inserted is rolled back when the rest of the use case fails, so a client that got an
- * error never finds the comment stored.
+ * A comment or reply that was already inserted is rolled back when the rest of the use case fails, so a client
+ * that got an error never finds it stored.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -53,8 +54,9 @@ class EventCommentTransactionTest
     @MockitoSpyBean
     private UserLookupFacade userLookupFacade;
 
-    @Test
-    void failureAfterTheInsertRollsBackTheComment()
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void failureAfterTheInsertRollsBackTheComment(boolean reply)
     {
         String login = "rollback" + UUID.randomUUID().toString().replace("-", "");
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
@@ -64,6 +66,7 @@ class EventCommentTransactionTest
         DiscussionTestData data = new DiscussionTestData(jdbcTemplate);
         long eventId = data.event(groupId, authorId, "Training");
         long threadId = data.thread(data.eventDiscussion(eventId, authorId), authorId, "Transport", now);
+        long parentId = data.comment(threadId, null, authorId, "Parent", now);
         IllegalStateException failure = new IllegalStateException("Simulated failure after the insert");
         AtomicReference<@Nullable Integer> commentsInsideTransaction = new AtomicReference<>();
         doAnswer(invocation ->
@@ -72,11 +75,21 @@ class EventCommentTransactionTest
             throw failure;
         }).when(userLookupFacade).findUserSummaries(anySet());
 
-        assertThatThrownBy(() -> discussionFacade.createComment(login, groupId, eventId, threadId, "Where?"))
-                .isSameAs(failure);
+        assertThatThrownBy(() ->
+        {
+            if (reply)
+            {
+                discussionFacade.createReply(login, groupId, eventId, threadId, parentId, "Where?");
+            }
+            else
+            {
+                discussionFacade.createComment(login, groupId, eventId, threadId, "Where?");
+            }
+        }).isSameAs(failure);
 
-        assertThat(commentsInsideTransaction.get()).isEqualTo(1);
-        assertThat(commentCount(threadId)).isZero();
+        // Only the parent inserted by the test remains.
+        assertThat(commentsInsideTransaction.get()).isEqualTo(2);
+        assertThat(commentCount(threadId)).isEqualTo(1);
     }
 
     @Nullable

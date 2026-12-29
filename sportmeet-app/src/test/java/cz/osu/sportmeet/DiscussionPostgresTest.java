@@ -4,6 +4,7 @@ import cz.osu.sportmeet.discussion.application.DiscussionFacade;
 import cz.osu.sportmeet.discussion.application.dto.CommentPage;
 import cz.osu.sportmeet.discussion.application.dto.CommentView;
 import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
+import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException;
 import cz.osu.sportmeet.event.application.EventFacade;
 import cz.osu.sportmeet.event.application.dto.CreateEventInput;
 import cz.osu.sportmeet.group.domain.GroupVisibility;
@@ -24,6 +25,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -37,14 +40,18 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
@@ -86,6 +93,9 @@ class DiscussionPostgresTest
 
     @Autowired
     private EventFacade eventFacade;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private DiscussionTestData data;
     private long authorId;
@@ -321,6 +331,111 @@ class DiscussionPostgresTest
     }
 
     /**
+     * Parallel replies to one comment are all stored under it and do not change it.
+     */
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void concurrentRepliesAreAllStoredUnderTheirParent() throws Exception
+    {
+        long threadId = data.thread(data.eventDiscussion(eventId, authorId), authorId, "Thread", CREATED_AT);
+        long parentId = data.comment(threadId, null, authorId, "Parent", CREATED_AT);
+        String login = authorLogin();
+        Map<String, Object> parentBefore = commentRow(parentId);
+
+        CountDownLatch ready = new CountDownLatch(THREADS);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<CommentView>> attempts = new ArrayList<>();
+        try (ExecutorService executor = Executors.newFixedThreadPool(THREADS))
+        {
+            for (int i = 0; i < THREADS; i++)
+            {
+                attempts.add(executor.submit(() ->
+                {
+                    ready.countDown();
+                    start.await();
+
+                    return discussionFacade.createReply(login, groupId, eventId, threadId, parentId, "Same text");
+                }));
+            }
+            ready.await();
+            start.countDown();
+        }
+
+        List<Long> created = new ArrayList<>();
+        for (Future<CommentView> attempt : attempts)
+        {
+            created.add(attempt.get().id());
+        }
+        assertThat(created).hasSize(THREADS).doesNotHaveDuplicates();
+        assertThat(ids(discussionFacade.listComments(login, groupId, eventId, threadId, parentId, null, 100)))
+                .containsExactlyInAnyOrderElementsOf(created);
+        assertThat(comments(login, threadId, null).content()).singleElement()
+                .satisfies(parent -> assertThat(parent.replyCount()).isEqualTo(THREADS));
+        assertThat(commentRow(parentId)).isEqualTo(parentBefore);
+    }
+
+    /**
+     * A reply waits for a running invalidation of its parent and is then refused. Without the lock it would read
+     * the still valid parent and be stored, because the foreign key does not look at the validity.
+     */
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void replyIsRefusedWhenItsParentIsBeingInvalidated() throws Exception
+    {
+        long threadId = data.thread(data.eventDiscussion(eventId, authorId), authorId, "Thread", CREATED_AT);
+        long parentId = data.comment(threadId, null, authorId, "Parent", CREATED_AT);
+        String login = authorLogin();
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor())
+        {
+            Future<CommentView> reply = new TransactionTemplate(transactionManager).execute(status ->
+            {
+                jdbcTemplate.update("UPDATE T_DISCUSSION_COMMENT SET VALID = FALSE WHERE ID = ?", parentId);
+                Future<CommentView> attempt = executor.submit(() ->
+                        discussionFacade.createReply(login, groupId, eventId, threadId, parentId, "Reply"));
+                awaitLockWaitOrEnd(attempt);
+                assertThat(attempt.isDone()).as("the reply must wait for the invalidation").isFalse();
+
+                return attempt;
+            });
+
+            assertThatThrownBy(() -> Objects.requireNonNull(reply).get())
+                    .hasCauseInstanceOf(DiscussionCommentNotFoundException.class);
+        }
+
+        assertThat(replyCount(parentId)).isZero();
+    }
+
+    /**
+     * While a reply is being stored, its parent cannot be invalidated, but another reply to it does not wait.
+     */
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void storingAReplyBlocksInvalidationButNotOtherReplies() throws Exception
+    {
+        long threadId = data.thread(data.eventDiscussion(eventId, authorId), authorId, "Thread", CREATED_AT);
+        long parentId = data.comment(threadId, null, authorId, "Parent", CREATED_AT);
+        String login = authorLogin();
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor())
+        {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+            {
+                discussionFacade.createReply(login, groupId, eventId, threadId, parentId, "First");
+
+                assertThatCode(() -> executor.submit(() ->
+                        discussionFacade.createReply(login, groupId, eventId, threadId, parentId, "Second"))
+                        .get(20, TimeUnit.SECONDS)).doesNotThrowAnyException();
+                assertThatThrownBy(() -> executor.submit(() -> invalidateWithoutWaiting(parentId)).get())
+                        .hasStackTraceContaining("lock timeout");
+            });
+        }
+
+        assertThat(replyCount(parentId)).isEqualTo(2);
+        assertThat(commentRow(parentId)).containsEntry("valid", true);
+    }
+
+    /**
      * The longest text the application accepts fits the column, also with characters outside the basic plane, and
      * the time in the answer is the stored one.
      */
@@ -403,6 +518,38 @@ class DiscussionPostgresTest
         {
             jdbcTemplate.execute("ALTER TABLE T_DISCUSSION DROP CONSTRAINT CK_TEST_NO_EVENT_DISCUSSION");
         }
+    }
+
+    /**
+     * Waits until some statement of this test database waits for a lock, or until the attempt ends without waiting.
+     */
+    private void awaitLockWaitOrEnd(Future<?> attempt)
+    {
+        while (!attempt.isDone() && Objects.requireNonNull(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM pg_locks WHERE NOT granted", Integer.class)) == 0)
+        {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+        }
+    }
+
+    private void invalidateWithoutWaiting(long commentId)
+    {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+        {
+            jdbcTemplate.execute("SET LOCAL lock_timeout = '300ms'");
+            jdbcTemplate.update("UPDATE T_DISCUSSION_COMMENT SET VALID = FALSE WHERE ID = ?", commentId);
+        });
+    }
+
+    private Map<String, Object> commentRow(long commentId)
+    {
+        return jdbcTemplate.queryForMap("SELECT * FROM T_DISCUSSION_COMMENT WHERE ID = ?", commentId);
+    }
+
+    private @Nullable Integer replyCount(long parentId)
+    {
+        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM T_DISCUSSION_COMMENT WHERE PARENT_ID = ?",
+                Integer.class, parentId);
     }
 
     private String authorLogin()

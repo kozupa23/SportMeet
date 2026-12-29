@@ -80,6 +80,33 @@ public class DiscussionComment implements MainDatabaseEntity
     public static DiscussionComment createTopLevel(Long threadId, Long authorId, String content,
                                                    OffsetDateTime createdAt)
     {
+        return create(threadId, null, authorId, content, createdAt);
+    }
+
+    /**
+     * Creates a valid reply to another comment, which may itself be a reply.
+     * The thread is taken from the parent, so a reply can never belong to a different one.
+     *
+     * @param parent    persisted valid comment being replied to
+     * @param authorId  identifier of the user who wrote the reply
+     * @param content   normalized reply text
+     * @param createdAt creation time
+     * @return new, not yet persisted reply
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    public static DiscussionComment createReply(DiscussionComment parent, Long authorId, String content,
+                                                OffsetDateTime createdAt)
+    {
+        Preconditions.checkNotNull(parent, "parent must not be null");
+        Preconditions.checkArgument(parent.isValid(), "parent must be valid");
+
+        return create(parent.getThreadId(), parent.getId(), authorId, content, createdAt);
+    }
+
+    private static DiscussionComment create(Long threadId, @Nullable Long parentId, Long authorId, String content,
+                                            OffsetDateTime createdAt)
+    {
         Preconditions.checkNotNull(threadId, "threadId must not be null");
         Preconditions.checkNotNull(authorId, "authorId must not be null");
         Preconditions.checkNotNull(content, "content must not be null");
@@ -89,6 +116,7 @@ public class DiscussionComment implements MainDatabaseEntity
 
         DiscussionComment comment = new DiscussionComment();
         comment.threadId = threadId;
+        comment.parentId = parentId;
         comment.authorId = authorId;
         comment.content = content;
         comment.valid = true;

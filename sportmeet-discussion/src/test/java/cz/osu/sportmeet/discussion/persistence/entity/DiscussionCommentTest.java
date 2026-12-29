@@ -3,11 +3,13 @@ package cz.osu.sportmeet.discussion.persistence.entity;
 import cz.osu.sportmeet.common.persistence.DataInfoObjectType;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.OffsetDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 /**
@@ -35,6 +37,45 @@ class DiscussionCommentTest
         assertThat(comment.getDataInfo().getCreated()).isEqualTo(CREATED);
         assertThat(comment.getDataInfo().getCreatedByObjectId()).contains(3L);
         assertThat(comment.getDataInfo().getCreatedByObjectType()).isEqualTo(DataInfoObjectType.USER);
+    }
+
+    @Test
+    void replyRefersToItsDirectParentInTheSameThread()
+    {
+        DiscussionComment reply = DiscussionComment.createReply(persisted(41L), 4L, "U haly", CREATED);
+        ReflectionTestUtils.setField(reply, "id", 42L);
+
+        DiscussionComment nested = DiscussionComment.createReply(reply, 3L, "Vpředu?", CREATED);
+
+        assertThat(reply.getParentId()).isEqualTo(41L);
+        assertThat(nested.getParentId()).isEqualTo(42L);
+        assertThat(nested.getThreadId()).isEqualTo(7L);
+        assertThat(nested.getAuthorId()).isEqualTo(3L);
+        assertThat(nested.getContent()).isEqualTo("Vpředu?");
+        assertThat(nested.isValid()).isTrue();
+        assertThat(nested.getDataInfo().getCreated()).isEqualTo(CREATED);
+        assertThat(nested.getDataInfo().getCreatedByObjectId()).contains(3L);
+    }
+
+    @Test
+    void invalidOrUnsavedCommentCannotBeRepliedTo()
+    {
+        DiscussionComment invalid = persisted(41L);
+        ReflectionTestUtils.setField(invalid, "valid", false);
+        DiscussionComment unsaved = DiscussionComment.createTopLevel(7L, 3L, "Kde je sraz?", CREATED);
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> DiscussionComment.createReply(invalid, 4L, "U haly", CREATED));
+        assertThatIllegalStateException()
+                .isThrownBy(() -> DiscussionComment.createReply(unsaved, 4L, "U haly", CREATED));
+    }
+
+    private static DiscussionComment persisted(long id)
+    {
+        DiscussionComment comment = DiscussionComment.createTopLevel(7L, 3L, "Kde je sraz?", CREATED);
+        ReflectionTestUtils.setField(comment, "id", id);
+
+        return comment;
     }
 
     @Test

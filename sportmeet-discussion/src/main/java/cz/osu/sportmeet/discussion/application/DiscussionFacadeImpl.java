@@ -230,6 +230,33 @@ public class DiscussionFacadeImpl implements DiscussionFacade
     }
 
     /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public CommentView createReply(String login, Long groupId, Long eventId, Long threadId, Long parentId,
+                                   @Nullable String content)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
+        Preconditions.checkNotNull(eventId, "eventId must not be null");
+        Preconditions.checkNotNull(threadId, "threadId must not be null");
+        Preconditions.checkNotNull(parentId, "parentId must not be null");
+
+        // Access comes first, so that a non-member gets the same answer whatever text they send.
+        EventWriteAccess access = eventDiscussionAccess.requireWriteAccess(login, groupId, eventId);
+        String normalizedContent = CommentContent.normalize(content);
+        requireThread(access.event().id(), threadId);
+        DiscussionComment parent = commentRepository.findValidForReply(parentId, threadId)
+                .orElseThrow(DiscussionCommentNotFoundException::new);
+
+        DiscussionComment reply = commentRepository.save(
+                DiscussionComment.createReply(parent, access.userId(), normalizedContent, now()));
+
+        return view(reply, authors(List.of(access.userId())), 0);
+    }
+
+    /**
      * Returns the current time as the database keeps it, in microseconds. A finer time in the response would differ
      * from the one in the list.
      */

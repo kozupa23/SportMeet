@@ -24,7 +24,7 @@ import java.net.URI;
 import java.security.Principal;
 
 /**
- * Exposes reading of event discussions, founding their threads and commenting in them.
+ * Exposes reading of event discussions, founding their threads, commenting in them and replying to comments.
  * The acting user is always taken from the authenticated session, never from the request.
  *
  * @author Radek Smiga
@@ -141,5 +141,32 @@ public final class EventDiscussionController
     {
         return ResponseEntity.status(HttpStatus.CREATED).body(DiscussionApiMapper.toResponse(
                 discussionFacade.createComment(principal.getName(), groupId, eventId, threadId, request.content())));
+    }
+
+    /**
+     * Adds a reply to a comment. The comment being replied to is given only by the URL, never by the body, so that
+     * a reply cannot turn into a top-level comment. As for a comment, the response has no {@code Location}.
+     *
+     * @param groupId   organizing group
+     * @param eventId   event identifier
+     * @param threadId  thread identifier
+     * @param commentId comment being replied to; it may itself be a reply
+     * @param request   text of the reply
+     * @param principal signed-in user, who becomes the author
+     * @return HTTP 201 response containing the new reply
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    @PostMapping("/threads/{threadId}/comments/{commentId}/replies")
+    public ResponseEntity<CommentResponse> createReply(@PathVariable Long groupId,
+                                                       @PathVariable Long eventId,
+                                                       @PathVariable Long threadId,
+                                                       @PathVariable Long commentId,
+                                                       @RequestBody CreateCommentRequest request,
+                                                       Principal principal)
+    {
+        return ResponseEntity.status(HttpStatus.CREATED).body(DiscussionApiMapper.toResponse(
+                discussionFacade.createReply(principal.getName(), groupId, eventId, threadId, commentId,
+                        request.content())));
     }
 }
