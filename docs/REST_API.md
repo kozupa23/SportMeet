@@ -24,6 +24,7 @@
 | GET    | `/api/v1/users/me/groups`              | group                 | ano        | ne          | 200 JSON            |
 | POST | `/api/v1/groups/{id}/members` | group | ano | **ano** | 201 JSON |
 | GET | `/api/v1/users/me/groups` | group | ano | ne | 200 JSON |
+| GET | `/api/v1/groups/{groupId}/events/{eventId}` | event | ano | ne | 200 JSON |
 | POST | `/api/v1/groups/{groupId}/events` | event | ano | **ano** | 201 JSON + Location |
 
 
@@ -38,7 +39,7 @@
 - **Časy:** JSON datumy jsou serializované `OffsetDateTime`, tedy ISO-8601 s offsetem, např. `2026-11-23T19:30:00Z`. `updatedAt` může být `null`.
 - **Chybové odpovědi:** validační/konfliktní chyby z `sportmeet-user` a validační, autorizační, „nenalezeno“ a konfliktní chyby z `sportmeet-group` mají formát Spring `ProblemDetail` (typicky `type`, `title`, `status`, `detail`, případně `instance`). Bezpečnostní `401/403` a neúspěšné přihlášení mohou mít **prázdné tělo**. FE nesmí automaticky předpokládat JSON u všech chyb.
 - **Nedokumentované endpointy:** například ověření e-mailu a obecné `GET /api/v1/users/{id}` **nejsou implementované**. Stejně tak nejsou implementované výpis a zrušení skupiny, změna role ani zobrazení historie skupiny (`GET /api/v1/groups`, `DELETE /api/v1/groups/{id}` apod.). `Location` hlavička registrace sice na `/api/v1/users/{id}` odkazuje, ale neimplikuje existenci GET endpointu.
-- **Chybové odpovědi:** validační/konfliktní chyby z `sportmeet-user` a validační, autorizační, „nenalezeno“ a konfliktní chyby z `sportmeet-group` a chyby vytvoření akce z `sportmeet-event` mají formát Spring `ProblemDetail` (typicky `type`, `title`, `status`, `detail`, případně `instance`). Bezpečnostní `401/403` a neúspěšné přihlášení mohou mít **prázdné tělo**. FE nesmí automaticky předpokládat JSON u všech chyb.
+- **Chybové odpovědi:** validační/konfliktní chyby z `sportmeet-user` a validační, autorizační, „nenalezeno“ a konfliktní chyby z `sportmeet-group` a chyby operací s akcemi z `sportmeet-event` mají formát Spring `ProblemDetail` (typicky `type`, `title`, `status`, `detail`, případně `instance`). Bezpečnostní `401/403` a neúspěšné přihlášení mohou mít **prázdné tělo**. FE nesmí automaticky předpokládat JSON u všech chyb.
 
 ## 1. Získání CSRF tokenu
 
@@ -584,8 +585,7 @@ Request neobsahuje `groupId`, `authorId`, `status`, auditní údaje ani `version
 
 Ukládání probíhá transakčně. Oprávnění se ověřuje přes veřejný kontrakt modulu
 `group`; změna skupiny nebo členství během vytváření může vyvolat konflikt.
-`Location` označuje vytvořený resource, **GET detailu akce v této iteraci ještě
-není implementován**. Opakování akcí, seskupování a potvrzování účasti budou
+`Location` označuje vytvořený resource a je dostupný přes GET detailu akce. Opakování akcí, seskupování a potvrzování účasti budou
 přidány samostatně.
 
 ## 14. Odebrání člena ze skupiny
@@ -645,6 +645,49 @@ Pořadí kontrol (záměrně, aby se neoprávněný nic nedozvěděl): přihlá�
 **Co se stane s daty.** Řádek členství se fyzicky nemaže: stav `ACTIVE` se změní na `ENDED`, vyplní se `ENDED_AT` a členství zůstane technicky platné; role, skupina, uživatel a čas vzniku se nemění. Vznikne právě jeden záznam historie. Účet odebraného uživatele ani jeho členství v jiných skupinách se nemění. Dva souběžné pokusy odebrat téhož člena nikdy neuspějí oba: druhý skončí `409` (`Group modified concurrently`, nebo `Membership already ended`, přijde-li až po dokončení prvního). Odebraného uživatele lze později přidat znovu (sekce 12): vznikne nové členství a staré zůstane jako historie.
 
 **Dopad na přístup odebraného.** Oprávnění se vyhodnocuje z aktuálního členství při každém požadavku, takže odebraný uživatel ztrácí oprávnění plynoucí z členství okamžitě, i když zůstává přihlášený. Soukromá skupina mu vrací `404`, u veřejné skupiny vidí jen základní údaje (`myRole` a `members` jsou `null`) a skupina zmizí z přehledu „moje skupiny“ (sekce 13). Jeho session, účet i ostatní skupiny dál fungují. Dopady na akce, diskuze a notifikace zatím nejsou implementované.
+
+## 15. Detail sportovní akce
+
+**GET** `/api/v1/groups/{groupId}/events/{eventId}` · vyžaduje přihlášení · bez CSRF a request body.
+
+Aktivní OWNER, SECONDARY_OWNER nebo MEMBER platné skupiny získá jedinou platnou akci.
+Autorizace probíhá při každém požadavku, i pro PUBLIC skupinu. Odpověď má `Cache-Control: no-store`.
+
+**200 OK**:
+
+```json
+{
+  "id": 105,
+  "groupId": 42,
+  "author": {"userId": 17, "displayName": "Pavel"},
+  "title": "Florbalový trénink",
+  "description": null,
+  "place": "Sportovní hala",
+  "startsAt": "2027-01-15T17:00:00Z",
+  "endsAt": "2027-01-15T18:30:00Z",
+  "registrationDeadline": "2027-01-14T17:00:00Z",
+  "capacityLimit": null,
+  "status": "PLANNED",
+  "cancelledAt": null,
+  "completedAt": null,
+  "version": 0
+}
+```
+
+Časy jsou ISO-8601 v UTC. Stav je uložený, nikoli odvozený z termínu či uzávěrky.
+`capacityLimit: null` znamená neomezenou kapacitu. Autor je původní autor, nikoli aktuální vlastník.
+`version` je aktuální uložená verze. Účast, opakování, kolekce a diskuze nejsou součástí kontraktu.
+
+| Stav | Příčina |
+|---|---|
+| 400 | nečíselné ID |
+| 401 | nepřihlášený uživatel |
+| 403 | neaktivní účet nebo nečlen PUBLIC skupiny |
+| 404 | skupina neexistuje, je neplatná či skrytá; akce neexistuje, je neplatná nebo patří jinam |
+| 500 | neočekávaná technická chyba |
+
+Chyby používají existující konvence `ProblemDetail`; bezpečnostní a technické chyby nemusí mít JSON tělo.
+GET nemění stav, verzi ani auditní údaje doménových entit.
 
 ## Typický scénář pro frontend a API testy
 

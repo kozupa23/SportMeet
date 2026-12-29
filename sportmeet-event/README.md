@@ -37,6 +37,7 @@ src/
 
 | Metoda | Endpoint | Účel |
 |---|---|---|
+| `GET` | `/api/v1/groups/{groupId}/events/{eventId}` | Detail konkrétní akce |
 | `POST` | `/api/v1/groups/{groupId}/events` | Vytvoření jednorázové akce ve skupině |
 
 Požadavek vyžaduje přihlášení pomocí session a platný CSRF token. `groupId` se bere z URL; autor se určí z autentizované session, nikoli z těla požadavku.
@@ -60,7 +61,7 @@ Content-Type: application/json
 }
 ```
 
-Úspěšné vytvoření vrací `201 Created`, údaje nové akce a hlavičku `Location: /api/v1/groups/42/events/{id}`. Detail akce na adrese z `Location` zatím není implementován.
+Úspěšné vytvoření vrací `201 Created`, údaje nové akce a hlavičku `Location: /api/v1/groups/42/events/{id}`. Detail akce je dostupný na adrese z `Location`.
 
 Chybové odpovědi:
 
@@ -98,7 +99,7 @@ Aktuální čas se získává jako `OffsetDateTime.now(ZoneOffset.UTC)`; `EventF
 
 ## Závislosti a hranice modulů
 
-- `sportmeet-event` závisí na `sportmeet-common` a `sportmeet-group`.
+- `sportmeet-event` závisí na `sportmeet-common` a `sportmeet-group` a `sportmeet-user`.
 - Ze skupinového modulu používá pouze veřejné `cz.osu.sportmeet.group.api.access`, nikoli `group.application`, `group.domain` ani `group.persistence`.
 - `groupId` a `authorId` se ukládají jako identifikátory (`Long`), bez JPA vazeb na interní entity jiných modulů. Referenční integritu zajišťují databázové cizí klíče.
 - Založení akce je jedna transakce. `GroupEventAccessFacade` využívá protokol optimistické změny verze skupiny, aby se souběžná změna skupiny nebo členství nemohla tiše minout s autorizací akce.
@@ -118,4 +119,15 @@ Na Windows použijte `mvnw.cmd`. Druhý příkaz spouští i integrační testy 
 
 ## Rozsah aktuální implementace
 
-Implementováno je pouze založení **jednorázové sportovní akce**. Zobrazení seznamu a detailu, úpravy, zrušení a dokončení akcí, historie změn, přihlašování účastníků, opakování a seskupování budou následovat v dalších inkrementech. Připravené stavové hodnoty a sloupce v databázi neznamenají, že jsou příslušné operace již dostupné přes API.
+Implementováno je založení a detail **jednorázové sportovní akce**. Zobrazení seznamu, úpravy, zrušení a dokončení akcí, historie změn, přihlašování účastníků, opakování a seskupování budou následovat v dalších inkrementech. Připravené stavové hodnoty a sloupce v databázi neznamenají, že jsou příslušné operace již dostupné přes API.
+
+## Detail akce (BE-05-03)
+
+`EventFacade.getEventDetail` běží v čtecí transakci. `GroupEventAccessFacade`
+ověří aktivní účet, platnou skupinu a aktivní členství (všechny tři role).
+`EventRepository` načte platnou akci podle ID a skupiny, `UserLookupFacade`
+vrátí bezpečné údaje původního autora i po skončení jeho členství.
+REST DTO `EventDetailResponse` obsahuje také verzi a časy zrušení/dokončení.
+Časy jsou v UTC, stav se neodvozuje z času. Účast se zatím nevrací.
+GET nepoužívá zámek zvyšující verzi skupiny a odpověď má `Cache-Control: no-store`.
+Testy detailu: `EventDetailTest` a `EventDetailHttpTest`.

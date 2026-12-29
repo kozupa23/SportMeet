@@ -7,6 +7,7 @@ import cz.osu.sportmeet.event.domain.EventStatus;
 import cz.osu.sportmeet.event.persistence.entity.Event;
 import cz.osu.sportmeet.event.persistence.repository.EventRepository;
 import cz.osu.sportmeet.group.api.access.GroupEventAccessFacade;
+import cz.osu.sportmeet.user.api.lookup.UserLookupFacade;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 
@@ -42,7 +43,7 @@ class EventFacadeImplTest
             field.set(event, 100L);
             return event;
         });
-        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator());
+        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator(), mock(UserLookupFacade.class));
         OffsetDateTime tomorrow = OffsetDateTime.now(ZoneOffset.UTC).plusDays(2);
 
         CreatedEvent created = facade.createEvent("organizer", 42L,

@@ -2,6 +2,8 @@ package cz.osu.sportmeet.event.application;
 
 import cz.osu.sportmeet.event.application.dto.CreateEventInput;
 import cz.osu.sportmeet.event.application.dto.CreatedEvent;
+import cz.osu.sportmeet.event.application.dto.EventDetail;
+import cz.osu.sportmeet.event.application.exception.EventNotFoundException;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -22,4 +24,15 @@ public interface EventFacade
      * @return newly persisted event
      */
     CreatedEvent createEvent(String login, Long groupId, CreateEventInput input);
+
+    /**
+     * Returns the current detail of a valid event to an authorized group member.
+     *
+     * @param login   authenticated user login
+     * @param groupId group identifier
+     * @param eventId event identifier
+     * @return current event detail
+     * @throws EventNotFoundException if the event is unavailable
+     */
+    EventDetail getEventDetail(String login, Long groupId, Long eventId);
 }

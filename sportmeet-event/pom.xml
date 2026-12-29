@@ -12,6 +12,11 @@
     <dependencies>
         <dependency>
             <groupId>cz.osu</groupId>
+            <artifactId>sportmeet-user</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>cz.osu</groupId>
             <artifactId>sportmeet-common</artifactId>
             <version>${project.version}</version>
         </dependency>

@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Checks event creation permissions without exposing group persistence to the event module.
+ * Checks event creation and read permissions without exposing group persistence to the event module.
  * Uses the same group-version conflict protocol as membership changes.
  *
  * @author Pavel Kozumplik
@@ -73,5 +73,34 @@ public class GroupEventAccessFacadeImpl implements GroupEventAccessFacade
         }
 
         return authorId;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public void requireEventReadPermission(String login, Long groupId)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
+
+        Long userId;
+        try
+        {
+            userId = groupAccess.activeUserId(login);
+        } catch (InactiveUserException exception)
+        {
+            throw new EventActorInactiveException();
+        }
+        Group group = groupRepository.findByIdAndValidTrue(groupId)
+                .orElseThrow(EventGroupNotFoundException::new);
+        try
+        {
+            groupAccess.visibleRole(group, userId).orElseThrow(() -> new EventGroupAccessDeniedException("Event reading is not permitted."));
+        } catch (GroupNotFoundException exception)
+        {
+            throw new EventGroupNotFoundException();
+        }
     }
 }
