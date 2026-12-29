@@ -5,7 +5,10 @@ import cz.osu.sportmeet.common.persistence.DataInfo;
 import cz.osu.sportmeet.discussion.application.dto.EventDiscussion;
 import cz.osu.sportmeet.discussion.application.dto.CommentPage;
 import cz.osu.sportmeet.discussion.application.dto.CommentView;
+import cz.osu.sportmeet.discussion.application.dto.EventWriteAccess;
+import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedException;
+import cz.osu.sportmeet.discussion.application.exception.DiscussionNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException;
 import cz.osu.sportmeet.discussion.persistence.entity.Discussion;
 import cz.osu.sportmeet.discussion.persistence.entity.DiscussionComment;
@@ -23,9 +26,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -44,7 +49,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests reading the discussion of an event and its comments.
+ * Tests the discussion use cases: reading the discussion of an event and its comments, and founding a thread.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -68,7 +73,7 @@ class DiscussionFacadeImplTest
     @Test
     void deniedAccessReadsNoDiscussionData()
     {
-        DiscussionAccessDeniedException denied = new DiscussionAccessDeniedException();
+        DiscussionAccessDeniedException denied = DiscussionAccessDeniedException.forReading();
         when(access.requireReadAccess(LOGIN, GROUP_ID, EVENT_ID)).thenThrow(denied);
 
         assertThatThrownBy(() -> facade.getEventDiscussion(LOGIN, GROUP_ID, EVENT_ID, 0, 20)).isSameAs(denied);
@@ -138,7 +143,7 @@ class DiscussionFacadeImplTest
     @Test
     void deniedAccessReadsNoComments()
     {
-        DiscussionAccessDeniedException denied = new DiscussionAccessDeniedException();
+        DiscussionAccessDeniedException denied = DiscussionAccessDeniedException.forReading();
         when(access.requireReadAccess(LOGIN, GROUP_ID, EVENT_ID)).thenThrow(denied);
 
         assertThatThrownBy(() -> listRoots(null, 20)).isSameAs(denied);
@@ -236,6 +241,78 @@ class DiscussionFacadeImplTest
         assertThatThrownBy(() -> listRoots(null, 20)).isInstanceOf(IllegalStateException.class);
     }
 
+    @Test
+    void createsThreadInTheDiscussionOfTheEvent()
+    {
+        allowWriteAccess();
+        allowDiscussion();
+        when(threads.save(any())).thenAnswer(call ->
+        {
+            DiscussionThread thread = call.getArgument(0);
+            ReflectionTestUtils.setField(thread, "id", THREAD_ID);
+
+            return thread;
+        });
+        when(users.findUserSummaries(Set.of(8L))).thenReturn(List.of(new UserSummary(8L, "Petr")));
+
+        ThreadSummary result = facade.createThread(LOGIN, GROUP_ID, EVENT_ID, "  Transport \n");
+
+        ArgumentCaptor<DiscussionThread> saved = ArgumentCaptor.forClass(DiscussionThread.class);
+        verify(threads).save(saved.capture());
+        assertThat(saved.getValue().getDiscussionId()).isEqualTo(5L);
+        assertThat(saved.getValue().getAuthorId()).isEqualTo(8L);
+        assertThat(saved.getValue().getTitle()).isEqualTo("Transport");
+        assertThat(result.id()).isEqualTo(THREAD_ID);
+        assertThat(result.title()).isEqualTo("Transport");
+        assertThat(result.author()).isEqualTo(new UserSummary(8L, "Petr"));
+        assertThat(result.createdAt()).isEqualTo(saved.getValue().getDataInfo().getCreated());
+        // The database keeps microseconds; a finer time would differ from the one returned by the list.
+        assertThat(result.createdAt().getNano() % 1000).isZero();
+    }
+
+    @Test
+    void deniedWriteAccessWinsOverInvalidTitle()
+    {
+        DiscussionAccessDeniedException denied = DiscussionAccessDeniedException.forContributing();
+        when(access.requireWriteAccess(LOGIN, GROUP_ID, EVENT_ID)).thenThrow(denied);
+
+        assertThatThrownBy(() -> facade.createThread(LOGIN, GROUP_ID, EVENT_ID, null)).isSameAs(denied);
+        verifyNoInteractions(discussions, threads, users);
+    }
+
+    @Test
+    void invalidTitleIsRejectedBeforeLookingForTheDiscussion()
+    {
+        allowWriteAccess();
+
+        assertThatThrownBy(() -> facade.createThread(LOGIN, GROUP_ID, EVENT_ID, "  "))
+                .isInstanceOf(InvalidInputException.class);
+        verifyNoInteractions(discussions, threads);
+    }
+
+    @Test
+    void threadNeedsAnExistingDiscussion()
+    {
+        allowWriteAccess();
+        when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(EVENT_ID)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> facade.createThread(LOGIN, GROUP_ID, EVENT_ID, "Transport"))
+                .isInstanceOf(DiscussionNotFoundException.class);
+        verify(threads, never()).save(any());
+    }
+
+    @Test
+    void severalValidDiscussionsStopTheWrite()
+    {
+        allowWriteAccess();
+        when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(EVENT_ID))
+                .thenReturn(List.of(mock(Discussion.class), mock(Discussion.class)));
+
+        assertThatThrownBy(() -> facade.createThread(LOGIN, GROUP_ID, EVENT_ID, "Transport"))
+                .isInstanceOf(IllegalStateException.class);
+        verify(threads, never()).save(any());
+    }
+
     private CommentPage listRoots(@Nullable String cursor, int size)
     {
         return facade.listComments(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, null, cursor, size);
@@ -249,6 +326,19 @@ class DiscussionFacadeImplTest
         when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(EVENT_ID)).thenReturn(List.of(discussion));
         when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 5L))
                 .thenReturn(Optional.of(mock(DiscussionThread.class)));
+    }
+
+    private void allowWriteAccess()
+    {
+        when(access.requireWriteAccess(LOGIN, GROUP_ID, EVENT_ID))
+                .thenReturn(new EventWriteAccess(new EventSummary(EVENT_ID, "Training"), 8L));
+    }
+
+    private void allowDiscussion()
+    {
+        Discussion discussion = mock(Discussion.class);
+        when(discussion.getId()).thenReturn(5L);
+        when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(EVENT_ID)).thenReturn(List.of(discussion));
     }
 
     private static DiscussionComment comment(long id, long authorId)

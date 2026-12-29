@@ -13,7 +13,8 @@ import java.time.ZoneOffset;
 import java.util.UUID;
 
 /**
- * Inserts discussion test data directly through SQL, because the application cannot write discussions yet.
+ * Inserts discussion test data directly through SQL, because the tests need exact times, invalidated records and
+ * comments.
  * Works against both H2 and PostgreSQL.
  *
  * @author Radek Smiga
@@ -91,6 +92,7 @@ public class DiscussionTestData
 
     /**
      * Inserts a valid planned event starting in three days.
+     * No application event is published for it, so it has no discussion.
      *
      * @param groupId  organizing group
      * @param authorId event author

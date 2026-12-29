@@ -6,8 +6,10 @@ import cz.osu.sportmeet.common.application.PageResult;
 import cz.osu.sportmeet.discussion.application.dto.CommentPage;
 import cz.osu.sportmeet.discussion.application.dto.CommentView;
 import cz.osu.sportmeet.discussion.application.dto.EventDiscussion;
+import cz.osu.sportmeet.discussion.application.dto.EventWriteAccess;
 import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException;
+import cz.osu.sportmeet.discussion.application.exception.DiscussionNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException;
 import cz.osu.sportmeet.discussion.persistence.entity.Discussion;
 import cz.osu.sportmeet.discussion.persistence.entity.DiscussionComment;
@@ -29,6 +31,9 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +44,7 @@ import java.util.stream.Collectors;
 
 /**
  * Implements discussion use cases provided by {@link DiscussionFacade}.
- * Every use case checks access through {@link EventDiscussionAccess} before reading any discussion data.
+ * Every use case checks access through {@link EventDiscussionAccess} before reading or writing any discussion data.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -179,6 +184,32 @@ public class DiscussionFacadeImpl implements DiscussionFacade
                 : null;
 
         return new CommentPage(content, nextCursor);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public ThreadSummary createThread(String login, Long groupId, Long eventId, @Nullable String title)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
+        Preconditions.checkNotNull(eventId, "eventId must not be null");
+
+        // Access comes first, so that a non-member gets the same answer whatever title they send.
+        EventWriteAccess access = eventDiscussionAccess.requireWriteAccess(login, groupId, eventId);
+        String normalizedTitle = ThreadTitle.normalize(title);
+        Long discussionId = findDiscussion(access.event().id())
+                .map(Discussion::getId)
+                .orElseThrow(DiscussionNotFoundException::new);
+
+        // The database keeps microseconds, so a finer time in the response would differ from the one in the list.
+        OffsetDateTime createdAt = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+        DiscussionThread thread = threadRepository.save(
+                DiscussionThread.create(discussionId, access.userId(), normalizedTitle, createdAt));
+
+        return summary(thread, authors(List.of(access.userId())));
     }
 
     /**

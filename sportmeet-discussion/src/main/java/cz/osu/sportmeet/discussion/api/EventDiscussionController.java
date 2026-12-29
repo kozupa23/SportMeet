@@ -2,21 +2,26 @@ package cz.osu.sportmeet.discussion.api;
 
 import com.google.common.base.Preconditions;
 import cz.osu.sportmeet.discussion.api.dto.CommentPageResponse;
+import cz.osu.sportmeet.discussion.api.dto.CreateThreadRequest;
 import cz.osu.sportmeet.discussion.api.dto.EventDiscussionResponse;
+import cz.osu.sportmeet.discussion.api.dto.ThreadResponse;
 import cz.osu.sportmeet.discussion.application.DiscussionFacade;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.net.URI;
 import java.security.Principal;
 
 /**
- * Exposes reading of event discussions.
+ * Exposes reading of event discussions and founding their threads.
  * The acting user is always taken from the authenticated session, never from the request.
  *
  * @author Radek Smiga
@@ -58,6 +63,31 @@ public final class EventDiscussionController
     {
         return ResponseEntity.ok(DiscussionApiMapper.toResponse(
                 discussionFacade.getEventDiscussion(principal.getName(), groupId, eventId, page, size)));
+    }
+
+    /**
+     * Founds a thread in the discussion of an event.
+     *
+     * @param groupId   organizing group
+     * @param eventId   event identifier
+     * @param request   title of the thread
+     * @param principal signed-in user, who becomes the author
+     * @return HTTP 201 response containing the new thread and its location
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    @PostMapping("/threads")
+    public ResponseEntity<ThreadResponse> createThread(@PathVariable Long groupId,
+                                                       @PathVariable Long eventId,
+                                                       @RequestBody CreateThreadRequest request,
+                                                       Principal principal)
+    {
+        ThreadResponse thread = DiscussionApiMapper.toResponse(
+                discussionFacade.createThread(principal.getName(), groupId, eventId, request.title()));
+        URI location = URI.create(
+                "/api/v1/groups/" + groupId + "/events/" + eventId + "/discussion/threads/" + thread.id());
+
+        return ResponseEntity.created(location).body(thread);
     }
 
     /**

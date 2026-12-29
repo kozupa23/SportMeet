@@ -5,6 +5,7 @@ import cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedE
 import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionEventNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionGroupNotFoundException;
+import cz.osu.sportmeet.discussion.application.exception.DiscussionNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionUserInactiveException;
 import org.jspecify.annotations.NullMarked;
@@ -14,6 +15,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,8 +43,10 @@ class DiscussionExceptionHandlerTest
     @Test
     void deniedAccessIsForbidden()
     {
-        assertProblem(handler.accessDenied(new DiscussionAccessDeniedException()), HttpStatus.FORBIDDEN,
+        assertProblem(handler.accessDenied(DiscussionAccessDeniedException.forReading()), HttpStatus.FORBIDDEN,
                 "Operation not allowed", "You are not allowed to read this discussion.");
+        assertProblem(handler.accessDenied(DiscussionAccessDeniedException.forContributing()), HttpStatus.FORBIDDEN,
+                "Operation not allowed", "You are not allowed to contribute to this discussion.");
     }
 
     @Test
@@ -57,6 +61,23 @@ class DiscussionExceptionHandlerTest
     {
         assertProblem(handler.eventNotFound(new DiscussionEventNotFoundException()), HttpStatus.NOT_FOUND,
                 "Event not found", "Event not found.");
+    }
+
+    @Test
+    void missingDiscussionIsNotFound()
+    {
+        assertProblem(handler.discussionNotFound(new DiscussionNotFoundException()), HttpStatus.NOT_FOUND,
+                "Discussion not found", "Discussion not found.");
+    }
+
+    @Test
+    void unreadableBodyIsBadRequestWithoutEchoingIt()
+    {
+        HttpMessageNotReadableException exception = mock(HttpMessageNotReadableException.class);
+        when(exception.getMessage()).thenReturn("Unexpected value 'secret'");
+
+        assertProblem(handler.unreadableBody(exception), HttpStatus.BAD_REQUEST, "Invalid discussion request",
+                "Request body is invalid.");
     }
 
     @Test

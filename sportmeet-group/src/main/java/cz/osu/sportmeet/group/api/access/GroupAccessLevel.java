@@ -3,7 +3,7 @@ package cz.osu.sportmeet.group.api.access;
 import org.jspecify.annotations.NullMarked;
 
 /**
- * Relation of a user to a group, as far as read access of other modules is concerned.
+ * Relation of a user to a group, as far as access of other modules is concerned, both for reading and for writing.
  *
  * @author Radek Smiga
  * @since 0.1.0

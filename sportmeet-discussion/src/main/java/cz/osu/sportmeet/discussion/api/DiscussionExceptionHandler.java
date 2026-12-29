@@ -5,12 +5,14 @@ import cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedE
 import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionEventNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionGroupNotFoundException;
+import cz.osu.sportmeet.discussion.application.exception.DiscussionNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionUserInactiveException;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -41,7 +43,7 @@ public final class DiscussionExceptionHandler
     }
 
     /**
-     * Rejects a user who is not a member of a public group.
+     * Rejects reading or contributing by a user who is not a member of a public group.
      *
      * @param exception missing permission
      * @return HTTP 403 Problem Details response
@@ -74,6 +76,20 @@ public final class DiscussionExceptionHandler
     public ResponseEntity<ProblemDetail> eventNotFound(DiscussionEventNotFoundException exception)
     {
         return problem(HttpStatus.NOT_FOUND, "Event not found", exception.getMessage());
+    }
+
+    /**
+     * Reports an event without a valid discussion, into which nothing can be written.
+     *
+     * @param exception discussion lookup failure
+     * @return HTTP 404 Problem Details response
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    @ExceptionHandler(DiscussionNotFoundException.class)
+    public ResponseEntity<ProblemDetail> discussionNotFound(DiscussionNotFoundException exception)
+    {
+        return problem(HttpStatus.NOT_FOUND, "Discussion not found", exception.getMessage());
     }
 
     /**
@@ -110,6 +126,21 @@ public final class DiscussionExceptionHandler
     public ResponseEntity<ProblemDetail> invalidInput(InvalidInputException exception)
     {
         return problem(HttpStatus.BAD_REQUEST, INVALID_REQUEST, exception.getMessage());
+    }
+
+    /**
+     * Rejects a request body that cannot be read: missing, not a JSON object, or with an unknown property.
+     * The message of the exception may quote the submitted data, so it is not used.
+     *
+     * @param exception unreadable body
+     * @return HTTP 400 Problem Details response
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ProblemDetail> unreadableBody(HttpMessageNotReadableException exception)
+    {
+        return problem(HttpStatus.BAD_REQUEST, INVALID_REQUEST, "Request body is invalid.");
     }
 
     /**

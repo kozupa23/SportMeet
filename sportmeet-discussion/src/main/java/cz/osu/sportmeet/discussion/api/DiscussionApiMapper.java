@@ -48,7 +48,7 @@ final class DiscussionApiMapper
                 toResponse(comment.author()), utc(comment.createdAt()), comment.replyCount());
     }
 
-    private static ThreadResponse toResponse(ThreadSummary thread)
+    static ThreadResponse toResponse(ThreadSummary thread)
     {
         return new ThreadResponse(thread.id(), thread.title(), toResponse(thread.author()), utc(thread.createdAt()));
     }

@@ -3,6 +3,9 @@ package cz.osu.sportmeet;
 import cz.osu.sportmeet.discussion.application.DiscussionFacade;
 import cz.osu.sportmeet.discussion.application.dto.CommentPage;
 import cz.osu.sportmeet.discussion.application.dto.CommentView;
+import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
+import cz.osu.sportmeet.event.application.EventFacade;
+import cz.osu.sportmeet.event.application.dto.CreateEventInput;
 import cz.osu.sportmeet.group.domain.GroupVisibility;
 import cz.osu.sportmeet.group.persistence.entity.Group;
 import cz.osu.sportmeet.group.persistence.repository.GroupRepository;
@@ -29,15 +32,22 @@ import tools.jackson.databind.json.JsonMapper;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Verifies the discussion rules and reading against a real PostgreSQL started by Testcontainers, including the
- * partial unique indexes H2 cannot create. Skipped when Docker is not available.
+ * Verifies the discussion rules, reading and founding against a real PostgreSQL started by Testcontainers,
+ * including the partial unique indexes H2 cannot create. Skipped when Docker is not available.
  * The class is deliberately not transactional: PostgreSQL rejects further statements of a transaction after a
  * constraint violation, and HTTP requests must see committed data.
  *
@@ -51,6 +61,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class DiscussionPostgresTest
 {
     private static final OffsetDateTime CREATED_AT = OffsetDateTime.parse("2026-12-20T18:00:00.123456Z");
+    private static final int THREADS = 8;
 
     @Container
     @ServiceConnection
@@ -70,6 +81,9 @@ class DiscussionPostgresTest
 
     @Autowired
     private DiscussionFacade discussionFacade;
+
+    @Autowired
+    private EventFacade eventFacade;
 
     private DiscussionTestData data;
     private long authorId;
@@ -204,6 +218,108 @@ class DiscussionPostgresTest
             assertThat(thread.get("createdAt").asString()).isEqualTo("2026-12-20T17:05:00Z");
             assertThat(comment.get("createdAt").asString()).isEqualTo("2026-12-20T17:05:00Z");
         }
+    }
+
+    /**
+     * Founding threads does not lock the group: parallel attempts in one discussion all succeed and the group row
+     * keeps its version.
+     */
+    @Test
+    void concurrentThreadsAreAllCreated() throws Exception
+    {
+        long discussionId = data.eventDiscussion(eventId, authorId);
+        String login = authorLogin();
+        Long versionBefore = groupVersion();
+
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<ThreadSummary>> attempts = new ArrayList<>();
+        // Closing the executor waits until every attempt has finished.
+        try (ExecutorService executor = Executors.newFixedThreadPool(THREADS))
+        {
+            for (int i = 0; i < THREADS; i++)
+            {
+                attempts.add(executor.submit(() ->
+                {
+                    start.await();
+
+                    return discussionFacade.createThread(login, groupId, eventId, "Doprava");
+                }));
+            }
+            start.countDown();
+        }
+
+        List<Long> threadIds = new ArrayList<>();
+        for (Future<ThreadSummary> attempt : attempts)
+        {
+            // Fails the test with the cause when the attempt threw.
+            threadIds.add(attempt.get().id());
+        }
+
+        assertThat(threadIds).hasSize(THREADS).doesNotHaveDuplicates();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM T_DISCUSSION_THREAD WHERE DISCUSSION_ID = ?", Integer.class, discussionId))
+                .isEqualTo(THREADS);
+        assertThat(groupVersion()).isEqualTo(versionBefore);
+    }
+
+    /**
+     * An event created by the application gets one valid discussion and the database refuses a second one.
+     */
+    @Test
+    void eventCreatedByTheApplicationHasOneDiscussion()
+    {
+        long createdEventId = eventFacade.createEvent(authorLogin(), groupId, eventInput("Match")).id();
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM T_DISCUSSION WHERE EVENT_ID = ? AND VALID = TRUE",
+                Integer.class, createdEventId)).isEqualTo(1);
+        assertThatThrownBy(() -> data.eventDiscussion(createdEventId, authorId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uq_t_discussion_event");
+    }
+
+    /**
+     * A real constraint violation while the discussion is inserted rolls the event back as well.
+     */
+    @Test
+    void failedDiscussionInsertRollsBackTheEvent()
+    {
+        String login = authorLogin();
+        String title = "Rollback " + UUID.randomUUID();
+        // NOT VALID skips the existing rows, so only new event discussions are refused.
+        jdbcTemplate.execute("ALTER TABLE T_DISCUSSION "
+                + "ADD CONSTRAINT CK_TEST_NO_EVENT_DISCUSSION CHECK (EVENT_ID IS NULL) NOT VALID");
+        try
+        {
+            assertThatThrownBy(() -> eventFacade.createEvent(login, groupId, eventInput(title)))
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .hasMessageContaining("ck_test_no_event_discussion");
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM T_EVENT WHERE TITLE = ?", Integer.class, title)).isZero();
+        }
+        finally
+        {
+            jdbcTemplate.execute("ALTER TABLE T_DISCUSSION DROP CONSTRAINT CK_TEST_NO_EVENT_DISCUSSION");
+        }
+    }
+
+    private String authorLogin()
+    {
+        return Objects.requireNonNull(jdbcTemplate.queryForObject(
+                "SELECT LOGIN FROM T_USER WHERE ID = ?", String.class, authorId));
+    }
+
+    private @Nullable Long groupVersion()
+    {
+        return jdbcTemplate.queryForObject("SELECT VERSION FROM T_GROUP WHERE ID = ?", Long.class, groupId);
+    }
+
+    private static CreateEventInput eventInput(String title)
+    {
+        OffsetDateTime startsAt = OffsetDateTime.now(ZoneOffset.UTC).plusDays(7);
+
+        return new CreateEventInput(title, null, "Ostrava", startsAt, startsAt.plusHours(2),
+                startsAt.minusDays(1), null);
     }
 
     private void invalidateDiscussion(long discussionId)

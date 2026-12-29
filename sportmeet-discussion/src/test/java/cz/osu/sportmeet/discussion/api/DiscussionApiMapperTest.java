@@ -49,6 +49,18 @@ class DiscussionApiMapperTest
     }
 
     @Test
+    void mapsNewThreadWithTimeInUtc()
+    {
+        ThreadSummary thread = new ThreadSummary(7L, "Transport", new UserSummary(3L, "Petr"),
+                OffsetDateTime.parse("2026-12-20T18:05:00+01:00"));
+
+        ThreadResponse response = DiscussionApiMapper.toResponse(thread);
+
+        assertThat(response).isEqualTo(new ThreadResponse(7L, "Transport", new AuthorResponse(3L, "Petr"),
+                OffsetDateTime.parse("2026-12-20T17:05:00Z")));
+    }
+
+    @Test
     void mapsCommentsWithTimesInUtc()
     {
         CommentView comment = new CommentView(41L, 7L, null, "Where do we meet?", new UserSummary(3L, "Petr"),

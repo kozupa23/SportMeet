@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * HTTP integration coverage for reading the discussion of an event and the list of its threads (US-07-01).
- * Discussion data is inserted directly, because the application cannot write discussions yet.
+ * Discussion data is inserted directly, because the tests need exact times, invalidated records and comments.
  *
  * @author Radek Smiga
  * @since 0.1.0
