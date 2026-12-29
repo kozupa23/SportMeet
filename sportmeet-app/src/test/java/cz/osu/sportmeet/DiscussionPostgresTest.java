@@ -15,6 +15,7 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -34,6 +35,7 @@ import java.net.http.HttpResponse;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -46,7 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Verifies the discussion rules, reading and founding against a real PostgreSQL started by Testcontainers,
+ * Verifies the discussion rules, reading and writing against a real PostgreSQL started by Testcontainers,
  * including the partial unique indexes H2 cannot create. Skipped when Docker is not available.
  * The class is deliberately not transactional: PostgreSQL rejects further statements of a transaction after a
  * constraint violation, and HTTP requests must see committed data.
@@ -181,7 +183,7 @@ class DiscussionPostgresTest
         {
             newestFirst.addFirst(data.comment(threadId, null, authorId, "Comment " + i, CREATED_AT));
         }
-        String login = jdbcTemplate.queryForObject("SELECT LOGIN FROM T_USER WHERE ID = ?", String.class, authorId);
+        String login = authorLogin();
 
         CommentPage first = comments(login, threadId, null);
         CommentPage second = comments(login, threadId, first.nextCursor());
@@ -260,6 +262,106 @@ class DiscussionPostgresTest
                 "SELECT COUNT(*) FROM T_DISCUSSION_THREAD WHERE DISCUSSION_ID = ?", Integer.class, discussionId))
                 .isEqualTo(THREADS);
         assertThat(groupVersion()).isEqualTo(versionBefore);
+    }
+
+    /**
+     * Parallel comments in one thread are all stored with their own identifiers, and the pages return each of them
+     * once, in a stable order. Neither the group nor the thread row changes.
+     */
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void concurrentCommentsAreAllStoredAndListedOnce() throws Exception
+    {
+        long threadId = data.thread(data.eventDiscussion(eventId, authorId), authorId, "Thread", CREATED_AT);
+        String login = authorLogin();
+        Long versionBefore = groupVersion();
+
+        CountDownLatch ready = new CountDownLatch(THREADS);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<CommentView>> attempts = new ArrayList<>();
+        try (ExecutorService executor = Executors.newFixedThreadPool(THREADS))
+        {
+            for (int i = 0; i < THREADS; i++)
+            {
+                attempts.add(executor.submit(() ->
+                {
+                    ready.countDown();
+                    start.await();
+
+                    return discussionFacade.createComment(login, groupId, eventId, threadId, "Same text");
+                }));
+            }
+            ready.await();
+            start.countDown();
+        }
+
+        List<CommentView> created = new ArrayList<>();
+        for (Future<CommentView> attempt : attempts)
+        {
+            created.add(attempt.get());
+        }
+        List<CommentView> listed = new ArrayList<>();
+        String cursor = null;
+        do
+        {
+            CommentPage page = comments(login, threadId, cursor);
+            listed.addAll(page.content());
+            cursor = page.nextCursor();
+        }
+        while (cursor != null);
+
+        assertThat(listed.stream().map(CommentView::id)).hasSize(THREADS).doesNotHaveDuplicates()
+                .containsExactlyInAnyOrderElementsOf(created.stream().map(CommentView::id).toList());
+        assertThat(listed).isSortedAccordingTo(Comparator
+                .comparing((CommentView comment) -> comment.createdAt().toInstant())
+                .thenComparing(CommentView::id).reversed());
+        assertThat(groupVersion()).isEqualTo(versionBefore);
+        assertThat(jdbcTemplate.queryForObject("SELECT VERSION FROM T_DISCUSSION_THREAD WHERE ID = ?",
+                Long.class, threadId)).isZero();
+    }
+
+    /**
+     * The longest text the application accepts fits the column, also with characters outside the basic plane, and
+     * the time in the answer is the stored one.
+     */
+    @Test
+    void longestCommentIsStoredUnchanged()
+    {
+        long threadId = data.thread(data.eventDiscussion(eventId, authorId), authorId, "Thread", CREATED_AT);
+        String login = authorLogin();
+
+        for (String content : List.of("ž".repeat(2000), "🏐".repeat(1000)))
+        {
+            CommentView created = discussionFacade.createComment(login, groupId, eventId, threadId, content);
+
+            CommentView listed = comments(login, threadId, null).content().getFirst();
+            assertThat(listed.id()).isEqualTo(created.id());
+            assertThat(listed.content()).isEqualTo(content);
+            assertThat(listed.createdAt().toInstant()).isEqualTo(created.createdAt().toInstant());
+        }
+    }
+
+    /**
+     * A comment refused by the database is reported as a failure and leaves nothing behind.
+     */
+    @Test
+    void failedCommentInsertLeavesNothing()
+    {
+        long threadId = data.thread(data.eventDiscussion(eventId, authorId), authorId, "Thread", CREATED_AT);
+        String login = authorLogin();
+        jdbcTemplate.execute("ALTER TABLE T_DISCUSSION_COMMENT "
+                + "ADD CONSTRAINT CK_TEST_REFUSED_COMMENT CHECK (CONTENT <> 'refused') NOT VALID");
+        try
+        {
+            assertThatThrownBy(() -> discussionFacade.createComment(login, groupId, eventId, threadId, "refused"))
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .hasMessageContaining("ck_test_refused_comment");
+            assertThat(comments(login, threadId, null).content()).isEmpty();
+        }
+        finally
+        {
+            jdbcTemplate.execute("ALTER TABLE T_DISCUSSION_COMMENT DROP CONSTRAINT CK_TEST_REFUSED_COMMENT");
+        }
     }
 
     /**

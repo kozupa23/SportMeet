@@ -144,13 +144,8 @@ public class DiscussionFacadeImpl implements DiscussionFacade
         CommentCursor position = CommentCursor.decode(cursor);
 
         EventSummary event = eventDiscussionAccess.requireReadAccess(login, groupId, eventId);
-        // The thread is always looked up within the discussion of this event and the parent within the thread,
-        // so identifiers from elsewhere cannot open foreign content.
-        Long discussionId = findDiscussion(event.id())
-                .map(Discussion::getId)
-                .orElseThrow(DiscussionThreadNotFoundException::new);
-        threadRepository.findByIdAndDiscussionIdAndValidTrue(threadId, discussionId)
-                .orElseThrow(DiscussionThreadNotFoundException::new);
+        // The parent is looked up within the thread, so an identifier from elsewhere cannot open foreign content.
+        requireThread(event.id(), threadId);
         if (parentId != null && !commentRepository.existsByIdAndThreadIdAndValidTrue(parentId, threadId))
         {
             throw new DiscussionCommentNotFoundException();
@@ -204,12 +199,56 @@ public class DiscussionFacadeImpl implements DiscussionFacade
                 .map(Discussion::getId)
                 .orElseThrow(DiscussionNotFoundException::new);
 
-        // The database keeps microseconds, so a finer time in the response would differ from the one in the list.
-        OffsetDateTime createdAt = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
         DiscussionThread thread = threadRepository.save(
-                DiscussionThread.create(discussionId, access.userId(), normalizedTitle, createdAt));
+                DiscussionThread.create(discussionId, access.userId(), normalizedTitle, now()));
 
         return summary(thread, authors(List.of(access.userId())));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public CommentView createComment(String login, Long groupId, Long eventId, Long threadId,
+                                     @Nullable String content)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
+        Preconditions.checkNotNull(eventId, "eventId must not be null");
+        Preconditions.checkNotNull(threadId, "threadId must not be null");
+
+        // Access comes first, so that a non-member gets the same answer whatever text they send.
+        EventWriteAccess access = eventDiscussionAccess.requireWriteAccess(login, groupId, eventId);
+        String normalizedContent = CommentContent.normalize(content);
+        requireThread(access.event().id(), threadId);
+
+        DiscussionComment comment = commentRepository.save(
+                DiscussionComment.createTopLevel(threadId, access.userId(), normalizedContent, now()));
+
+        return view(comment, authors(List.of(access.userId())), 0);
+    }
+
+    /**
+     * Returns the current time as the database keeps it, in microseconds. A finer time in the response would differ
+     * from the one in the list.
+     */
+    private static OffsetDateTime now()
+    {
+        return OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /**
+     * Requires a valid thread of the discussion of the event. The thread is always looked up within that discussion,
+     * so an identifier from elsewhere gives no access to foreign content.
+     */
+    private void requireThread(Long eventId, Long threadId)
+    {
+        Long discussionId = findDiscussion(eventId)
+                .map(Discussion::getId)
+                .orElseThrow(DiscussionThreadNotFoundException::new);
+        threadRepository.findByIdAndDiscussionIdAndValidTrue(threadId, discussionId)
+                .orElseThrow(DiscussionThreadNotFoundException::new);
     }
 
     /**

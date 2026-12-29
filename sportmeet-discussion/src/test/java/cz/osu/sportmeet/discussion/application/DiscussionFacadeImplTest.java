@@ -49,7 +49,8 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests the discussion use cases: reading the discussion of an event and its comments, and founding a thread.
+ * Tests the discussion use cases: reading the discussion of an event and its comments, founding a thread and
+ * adding a comment.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -311,6 +312,80 @@ class DiscussionFacadeImplTest
         assertThatThrownBy(() -> facade.createThread(LOGIN, GROUP_ID, EVENT_ID, "Transport"))
                 .isInstanceOf(IllegalStateException.class);
         verify(threads, never()).save(any());
+    }
+
+    @Test
+    void addsTopLevelCommentToTheThread()
+    {
+        allowWriteAccess();
+        allowDiscussion();
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 5L))
+                .thenReturn(Optional.of(mock(DiscussionThread.class)));
+        when(comments.save(any())).thenAnswer(call ->
+        {
+            DiscussionComment comment = call.getArgument(0);
+            ReflectionTestUtils.setField(comment, "id", 41L);
+
+            return comment;
+        });
+        when(users.findUserSummaries(Set.of(8L))).thenReturn(List.of(new UserSummary(8L, "Petr")));
+
+        CommentView result = facade.createComment(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, "  Where?\nWhen? \n");
+
+        ArgumentCaptor<DiscussionComment> saved = ArgumentCaptor.forClass(DiscussionComment.class);
+        verify(comments).save(saved.capture());
+        assertThat(saved.getValue().getThreadId()).isEqualTo(THREAD_ID);
+        assertThat(saved.getValue().getParentId()).isNull();
+        assertThat(saved.getValue().getAuthorId()).isEqualTo(8L);
+        OffsetDateTime createdAt = saved.getValue().getDataInfo().getCreated();
+        assertThat(result).isEqualTo(new CommentView(41L, THREAD_ID, null, "Where?\nWhen?",
+                new UserSummary(8L, "Petr"), createdAt, 0));
+        // The database keeps microseconds; a finer time would differ from the one returned by the list.
+        assertThat(createdAt.getNano() % 1000).isZero();
+        verify(threads, never()).save(any());
+    }
+
+    @Test
+    void deniedWriteAccessWinsOverInvalidComment()
+    {
+        DiscussionAccessDeniedException denied = DiscussionAccessDeniedException.forContributing();
+        when(access.requireWriteAccess(LOGIN, GROUP_ID, EVENT_ID)).thenThrow(denied);
+
+        assertThatThrownBy(() -> facade.createComment(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, null)).isSameAs(denied);
+        verifyNoInteractions(discussions, threads, comments, users);
+    }
+
+    @Test
+    void invalidCommentIsRejectedBeforeLookingForTheThread()
+    {
+        allowWriteAccess();
+
+        assertThatThrownBy(() -> facade.createComment(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, " \n "))
+                .isInstanceOf(InvalidInputException.class);
+        verifyNoInteractions(discussions, threads, comments);
+    }
+
+    @Test
+    void commentNeedsAThreadOfTheDiscussion()
+    {
+        allowWriteAccess();
+        allowDiscussion();
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 5L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> facade.createComment(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, "Where?"))
+                .isInstanceOf(DiscussionThreadNotFoundException.class);
+        verifyNoInteractions(comments);
+    }
+
+    @Test
+    void commentNeedsAnExistingDiscussion()
+    {
+        allowWriteAccess();
+        when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(EVENT_ID)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> facade.createComment(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, "Where?"))
+                .isInstanceOf(DiscussionThreadNotFoundException.class);
+        verifyNoInteractions(threads, comments);
     }
 
     private CommentPage listRoots(@Nullable String cursor, int size)

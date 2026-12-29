@@ -42,7 +42,7 @@ final class DiscussionApiMapper
                 page.nextCursor());
     }
 
-    private static CommentResponse toResponse(CommentView comment)
+    static CommentResponse toResponse(CommentView comment)
     {
         return new CommentResponse(comment.id(), comment.threadId(), comment.parentId(), comment.content(),
                 toResponse(comment.author()), utc(comment.createdAt()), comment.replyCount());

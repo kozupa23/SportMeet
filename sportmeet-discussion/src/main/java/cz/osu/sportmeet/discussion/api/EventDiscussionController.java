@@ -2,12 +2,15 @@ package cz.osu.sportmeet.discussion.api;
 
 import com.google.common.base.Preconditions;
 import cz.osu.sportmeet.discussion.api.dto.CommentPageResponse;
+import cz.osu.sportmeet.discussion.api.dto.CommentResponse;
+import cz.osu.sportmeet.discussion.api.dto.CreateCommentRequest;
 import cz.osu.sportmeet.discussion.api.dto.CreateThreadRequest;
 import cz.osu.sportmeet.discussion.api.dto.EventDiscussionResponse;
 import cz.osu.sportmeet.discussion.api.dto.ThreadResponse;
 import cz.osu.sportmeet.discussion.application.DiscussionFacade;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,7 +24,7 @@ import java.net.URI;
 import java.security.Principal;
 
 /**
- * Exposes reading of event discussions and founding their threads.
+ * Exposes reading of event discussions, founding their threads and commenting in them.
  * The acting user is always taken from the authenticated session, never from the request.
  *
  * @author Radek Smiga
@@ -114,5 +117,29 @@ public final class EventDiscussionController
     {
         return ResponseEntity.ok(DiscussionApiMapper.toResponse(discussionFacade.listComments(principal.getName(),
                 groupId, eventId, threadId, parentId, cursor, size)));
+    }
+
+    /**
+     * Adds a top-level comment to a thread. The response has no {@code Location}, because a single comment cannot be
+     * requested; it is returned by {@link #listComments}.
+     *
+     * @param groupId   organizing group
+     * @param eventId   event identifier
+     * @param threadId  thread identifier
+     * @param request   text of the comment
+     * @param principal signed-in user, who becomes the author
+     * @return HTTP 201 response containing the new comment
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    @PostMapping("/threads/{threadId}/comments")
+    public ResponseEntity<CommentResponse> createComment(@PathVariable Long groupId,
+                                                         @PathVariable Long eventId,
+                                                         @PathVariable Long threadId,
+                                                         @RequestBody CreateCommentRequest request,
+                                                         Principal principal)
+    {
+        return ResponseEntity.status(HttpStatus.CREATED).body(DiscussionApiMapper.toResponse(
+                discussionFacade.createComment(principal.getName(), groupId, eventId, threadId, request.content())));
     }
 }

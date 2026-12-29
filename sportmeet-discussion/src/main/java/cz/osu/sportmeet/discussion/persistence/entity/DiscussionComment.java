@@ -2,6 +2,7 @@ package cz.osu.sportmeet.discussion.persistence.entity;
 
 import com.google.common.base.Preconditions;
 import cz.osu.sportmeet.common.persistence.DataInfo;
+import cz.osu.sportmeet.common.persistence.DataInfoObjectType;
 import cz.osu.sportmeet.common.persistence.MainDatabaseEntity;
 import cz.osu.sportmeet.discussion.persistence.schema.DiscussionCommentSchema;
 import jakarta.persistence.Column;
@@ -17,6 +18,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+
+import java.time.OffsetDateTime;
 
 /**
  * Comment in a thread; a reply also refers to its parent comment of the same thread.
@@ -61,6 +64,38 @@ public class DiscussionComment implements MainDatabaseEntity
     @Version
     @Column(name = DiscussionCommentSchema.VERSION, nullable = false)
     private @Nullable Long version;
+
+    /**
+     * Creates a valid comment that does not reply to any other comment.
+     * The text must already satisfy the user rules; only programming errors are checked here.
+     *
+     * @param threadId  thread the comment belongs to
+     * @param authorId  identifier of the user who wrote the comment
+     * @param content   normalized comment text
+     * @param createdAt creation time
+     * @return new, not yet persisted comment without a parent
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    public static DiscussionComment createTopLevel(Long threadId, Long authorId, String content,
+                                                   OffsetDateTime createdAt)
+    {
+        Preconditions.checkNotNull(threadId, "threadId must not be null");
+        Preconditions.checkNotNull(authorId, "authorId must not be null");
+        Preconditions.checkNotNull(content, "content must not be null");
+        Preconditions.checkArgument(!content.isEmpty() && content.length() <= CONTENT_MAX_LENGTH,
+                "content must be valid");
+        Preconditions.checkNotNull(createdAt, "createdAt must not be null");
+
+        DiscussionComment comment = new DiscussionComment();
+        comment.threadId = threadId;
+        comment.authorId = authorId;
+        comment.content = content;
+        comment.valid = true;
+        comment.dataInfo = DataInfo.forCreation(createdAt, authorId, DataInfoObjectType.USER);
+
+        return comment;
+    }
 
     /**
      * Returns the generated comment identifier.

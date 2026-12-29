@@ -1,14 +1,15 @@
 package cz.osu.sportmeet.discussion.application;
 
 import cz.osu.sportmeet.discussion.application.dto.CommentPage;
+import cz.osu.sportmeet.discussion.application.dto.CommentView;
 import cz.osu.sportmeet.discussion.application.dto.EventDiscussion;
 import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Discussion use cases: reading the discussion of an event and founding its threads. Reading creates nothing: an
- * event without a discussion is shown as having none, and a thread cannot be founded in it.
+ * Discussion use cases: reading the discussion of an event, founding its threads and commenting in them. Reading
+ * creates nothing: an event without a discussion is shown as having none, and a thread cannot be founded in it.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -92,4 +93,31 @@ public interface DiscussionFacade
      * @since 0.1.0
      */
     ThreadSummary createThread(String login, Long groupId, Long eventId, @Nullable String title);
+
+    /**
+     * Adds a top-level comment, i.e. not a reply, to a thread of the discussion of an event. The same text may be
+     * sent repeatedly; every call adds another comment. The checks run in this order: access, text, thread.
+     *
+     * @param login    login of the signed-in user, who becomes the author
+     * @param groupId  organizing group
+     * @param eventId  event identifier
+     * @param threadId thread of the discussion of the event
+     * @param content  submitted text, or null when it was not sent
+     * @return the new comment
+     * @throws cz.osu.sportmeet.common.application.InvalidInputException if the text is missing, blank, too long or
+     *         contains control characters other than line breaks and tabs
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionUserInactiveException if the account is
+     *         not active
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionGroupNotFoundException if the group is
+     *         unavailable to the user
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedException if the user is not
+     *         a member of a public group
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionEventNotFoundException if the group has
+     *         no such valid event
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException if the discussion
+     *         of the event has no such valid thread
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    CommentView createComment(String login, Long groupId, Long eventId, Long threadId, @Nullable String content);
 }
