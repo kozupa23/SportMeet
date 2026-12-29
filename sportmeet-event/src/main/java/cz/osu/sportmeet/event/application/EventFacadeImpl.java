@@ -1,6 +1,7 @@
 package cz.osu.sportmeet.event.application;
 
 import com.google.common.base.Preconditions;
+import cz.osu.sportmeet.event.api.lifecycle.EventCreated;
 import cz.osu.sportmeet.event.application.dto.CreateEventInput;
 import cz.osu.sportmeet.event.application.dto.CreatedEvent;
 import cz.osu.sportmeet.event.application.validation.EventValidator;
@@ -8,6 +9,7 @@ import cz.osu.sportmeet.event.persistence.entity.Event;
 import cz.osu.sportmeet.event.persistence.repository.EventRepository;
 import cz.osu.sportmeet.group.api.access.GroupEventAccessFacade;
 import org.jspecify.annotations.NullMarked;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +31,7 @@ public class EventFacadeImpl implements EventFacade
     private final EventRepository eventRepository;
     private final GroupEventAccessFacade groupAccess;
     private final EventValidator validator;
+    private final ApplicationEventPublisher events;
 
     /**
      * Creates the event application facade.
@@ -36,13 +39,15 @@ public class EventFacadeImpl implements EventFacade
      * @param eventRepository event persistence
      * @param groupAccess     group-module authorization contract
      * @param validator       input normalizer and validator
+     * @param events          publisher of event lifecycle notifications
      */
     public EventFacadeImpl(EventRepository eventRepository, GroupEventAccessFacade groupAccess,
-                           EventValidator validator)
+                           EventValidator validator, ApplicationEventPublisher events)
     {
         this.eventRepository = Preconditions.checkNotNull(eventRepository, "eventRepository must not be null");
         this.groupAccess = Preconditions.checkNotNull(groupAccess, "groupAccess must not be null");
         this.validator = Preconditions.checkNotNull(validator, "validator must not be null");
+        this.events = Preconditions.checkNotNull(events, "events must not be null");
     }
 
     /**
@@ -62,6 +67,7 @@ public class EventFacadeImpl implements EventFacade
         Event event = Event.create(groupId, authorId, valid.title(), valid.description(), valid.place(),
                 valid.startsAt(), valid.endsAt(), valid.registrationDeadline(), valid.capacityLimit(), now);
         Event stored = eventRepository.save(event);
+        events.publishEvent(new EventCreated(stored.getId(), stored.getAuthorId(), now));
 
         return new CreatedEvent(stored.getId(), stored.getGroupId(), stored.getAuthorId(), stored.getTitle(),
                 stored.getDescription(), stored.getPlace(), stored.getStartsAt(), stored.getEndsAt(),
