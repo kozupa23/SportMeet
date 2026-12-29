@@ -1,5 +1,6 @@
 package cz.osu.sportmeet;
 
+import cz.osu.sportmeet.support.DiscussionTestData;
 import cz.osu.sportmeet.support.HttpTestSupport;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.BeforeEach;
@@ -9,12 +10,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -66,6 +69,36 @@ class EventCreationHttpTest
     }
 
     @Test
+    void newEventHasExactlyOneEmptyDiscussion() throws Exception
+    {
+        try (HttpClient client = HttpTestSupport.newClient())
+        {
+            String login = HttpTestSupport.uniqueLogin("eventowner");
+            http.registerAndLogin(client, login);
+            long groupId = http.json(http.send(client, "POST", "/api/v1/groups",
+                    "{\"name\":\"Basketball\"}", http.csrf(client))).get("id").asLong();
+            HttpResponse<String> created = createEvent(client, groupId, validRequest());
+            assertThat(created.statusCode()).isEqualTo(201);
+            long eventId = http.json(created).get("id").asLong();
+
+            Map<String, Object> discussion = jdbc.queryForMap(
+                    "SELECT ID, VALID, GROUP_ID, CREATED_BY_OBJECT_ID FROM T_DISCUSSION WHERE EVENT_ID = ?", eventId);
+            assertThat(discussion.get("VALID")).isEqualTo(true);
+            assertThat(discussion.get("GROUP_ID")).isNull();
+            assertThat(discussion.get("CREATED_BY_OBJECT_ID"))
+                    .isEqualTo(new DiscussionTestData(jdbc).userId(login));
+
+            HttpResponse<String> response = http.get(client,
+                    "/api/v1/groups/" + groupId + "/events/" + eventId + "/discussion");
+
+            assertThat(response.statusCode()).isEqualTo(200);
+            JsonNode body = http.json(response);
+            assertThat(body.get("discussionId").asLong()).isEqualTo(((Number) discussion.get("ID")).longValue());
+            assertThat(body.get("threads").get("content").isEmpty()).isTrue();
+        }
+    }
+
+    @Test
     void rejectsPastStartAndExpiredDeadline() throws Exception
     {
         try (HttpClient client = HttpTestSupport.newClient())
@@ -74,8 +107,10 @@ class EventCreationHttpTest
             long groupId = http.json(http.send(client, "POST", "/api/v1/groups",
                     "{\"name\":\"Volleyball\"}", http.csrf(client))).get("id").asLong();
             OffsetDateTime yesterday = OffsetDateTime.now(ZoneOffset.UTC).minusDays(1);
+            int discussionsBefore = discussionCount();
             String payload = request(yesterday, yesterday.plusHours(2), yesterday.minusHours(1));
             assertThat(createEvent(client, groupId, payload).statusCode()).isEqualTo(400);
+            assertThat(discussionCount()).isEqualTo(discussionsBefore);
         }
     }
 
@@ -90,6 +125,14 @@ class EventCreationHttpTest
             http.registerAndLogin(stranger, HttpTestSupport.uniqueLogin("outsider"));
             assertThat(createEvent(stranger, groupId, validRequest()).statusCode()).isEqualTo(404);
         }
+    }
+
+    private int discussionCount()
+    {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM T_DISCUSSION", Integer.class);
+        assertThat(count).isNotNull();
+
+        return count;
     }
 
     private HttpResponse<String> createEvent(HttpClient client, long groupId, String json) throws Exception

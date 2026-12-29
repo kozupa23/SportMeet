@@ -2,6 +2,7 @@ package cz.osu.sportmeet.discussion.persistence.entity;
 
 import com.google.common.base.Preconditions;
 import cz.osu.sportmeet.common.persistence.DataInfo;
+import cz.osu.sportmeet.common.persistence.DataInfoObjectType;
 import cz.osu.sportmeet.common.persistence.MainDatabaseEntity;
 import cz.osu.sportmeet.discussion.persistence.schema.DiscussionSchema;
 import jakarta.persistence.Column;
@@ -17,6 +18,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+
+import java.time.OffsetDateTime;
 
 /**
  * Discussion belonging to exactly one group or one event.
@@ -53,6 +56,34 @@ public class Discussion implements MainDatabaseEntity
     @Version
     @Column(name = DiscussionSchema.VERSION, nullable = false)
     private @Nullable Long version;
+
+    private Discussion(@Nullable Long groupId, @Nullable Long eventId, DataInfo dataInfo)
+    {
+        this.groupId = groupId;
+        this.eventId = eventId;
+        this.valid = true;
+        this.dataInfo = dataInfo;
+    }
+
+    /**
+     * Creates the valid discussion of an event.
+     *
+     * @param eventId   owning event
+     * @param creatorId identifier of the user who created the discussion
+     * @param createdAt creation time
+     * @return new, not yet persisted discussion
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    public static Discussion forEvent(Long eventId, Long creatorId, OffsetDateTime createdAt)
+    {
+        Preconditions.checkNotNull(eventId, "eventId must not be null");
+        Preconditions.checkNotNull(creatorId, "creatorId must not be null");
+        Preconditions.checkNotNull(createdAt, "createdAt must not be null");
+
+        return new Discussion(null, eventId,
+                DataInfo.forCreation(createdAt, creatorId, DataInfoObjectType.USER));
+    }
 
     /**
      * Returns the generated discussion identifier.

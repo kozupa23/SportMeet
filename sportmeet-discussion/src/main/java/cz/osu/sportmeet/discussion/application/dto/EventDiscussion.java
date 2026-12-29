@@ -9,7 +9,8 @@ import org.jspecify.annotations.Nullable;
  *
  * @param eventId      event identifier
  * @param eventTitle   event title
- * @param discussionId discussion identifier, or null if no discussion has been created for the event yet
+ * @param discussionId discussion identifier, or null if the event has no valid discussion
+ *                     (it was created before discussions were created with events)
  * @param threads      requested page of threads, newest first
  * @author Radek Smiga
  * @since 0.1.0
