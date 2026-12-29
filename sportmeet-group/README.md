@@ -244,7 +244,7 @@ Skupina se načítá jako první v transakci přes `findForMembershipChangeByIdA
 
 Oprávnění plynoucí z členství se vyhodnocuje z aktuálního členství v databázi při každém požadavku (`GroupAccess`, `MembershipRepository`); nic se necachuje a neexistují žádné realtime kanály. Odebraný uživatel proto okamžitě ztrácí přístup, i když zůstává přihlášený: soukromá skupina mu vrací `404`, u veřejné vidí jen základní údaje a skupina mizí z přehledu „moje skupiny“. Jeho účet, session ani členství v jiných skupinách se nemění. Kód se kvůli tomu neměnil, chování pokrývají testy.
 
-Budoucí moduly (akce, diskuze, notifikace a dobrovolný odchod LEAVE) musí aktuální členství ověřovat přes veřejný kontrakt v `group.api.access` (uvnitř modulu `GroupAccess`), ne vlastní kopií dat. Čtení diskuzí i zakládání vláken to tak dělá přes `GroupMembershipLookupFacade`. Dopady odebrání člena na ně (například na organizované akce, účast, diskuzní příspěvky a notifikace) se schvalují v use casech těchto modulů; tato story je neimplementuje.
+Budoucí moduly (akce, diskuze, notifikace a dobrovolný odchod LEAVE) musí aktuální členství ověřovat přes veřejný kontrakt v `group.api.access` (uvnitř modulu `GroupAccess`), ne vlastní kopií dat. Čtení diskuzí i zápis do nich to tak dělá přes `GroupMembershipLookupFacade`. Dopady odebrání člena na ně (například na organizované akce, účast, diskuzní příspěvky a notifikace) se schvalují v use casech těchto modulů; tato story je neimplementuje.
 
 ### Moje skupiny (`GET /api/v1/users/me/groups`)
 
