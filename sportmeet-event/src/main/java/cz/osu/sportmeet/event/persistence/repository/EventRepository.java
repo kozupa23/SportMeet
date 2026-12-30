@@ -15,14 +15,13 @@ import java.util.Optional;
 @NullMarked
 public interface EventRepository extends JpaRepository<Event, Long>
 {
+
     /**
-     * Finds a technically valid event belonging to the given group.
+     * Finds a valid event in the specified group.
      *
      * @param id      event identifier
      * @param groupId group identifier
-     * @return the event, or empty if it does not exist, is invalid or belongs to another group
-     * @author Radek Smiga
-     * @since 0.1.0
+     * @return matching event or empty if unavailable
      */
     Optional<Event> findByIdAndGroupIdAndValidTrue(Long id, Long groupId);
 }

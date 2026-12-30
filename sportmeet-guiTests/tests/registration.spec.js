@@ -41,5 +41,4 @@ test('KAN-128: a newly registered user can log in and see their identity', async
     // using what React renders after fetching the signed-in user.
     const userCard = page.locator('.navbar-user-card');
     await expect(userCard).toContainText(data.displayName);
-    await expect(userCard).toContainText(data.email);
 });

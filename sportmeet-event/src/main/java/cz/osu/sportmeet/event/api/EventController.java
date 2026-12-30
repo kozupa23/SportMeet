@@ -2,12 +2,16 @@ package cz.osu.sportmeet.event.api;
 
 import com.google.common.base.Preconditions;
 import cz.osu.sportmeet.event.api.dto.CreateEventRequest;
+import cz.osu.sportmeet.event.api.dto.EventDetailResponse;
 import cz.osu.sportmeet.event.api.dto.EventResponse;
 import cz.osu.sportmeet.event.application.EventFacade;
 import cz.osu.sportmeet.event.application.dto.CreatedEvent;
+import cz.osu.sportmeet.event.application.dto.EventDetail;
 import jakarta.validation.Valid;
 import org.jspecify.annotations.NullMarked;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -18,7 +22,7 @@ import java.net.URI;
 import java.security.Principal;
 
 /**
- * REST API for creating sports events in an existing group.
+ * REST API for creating and reading sports events in an existing group.
  *
  * @author Pavel Kozumplik
  * @since 0.1.0
@@ -60,5 +64,24 @@ public final class EventController
 
         return ResponseEntity.created(URI.create("/api/v1/groups/" + groupId + "/events/" + created.id()))
                 .body(EventApiMapper.toResponse(created));
+    }
+
+    /**
+     * Returns the current detail of an event to an active group member.
+     *
+     * @param groupId   group identifier
+     * @param eventId   event identifier
+     * @param principal authenticated user from the session
+     * @return HTTP 200 with the current event detail
+     */
+    @GetMapping("/{eventId}")
+    public ResponseEntity<EventDetailResponse> getEventDetail(@PathVariable Long groupId, @PathVariable Long eventId, Principal principal)
+    {
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
+        Preconditions.checkNotNull(eventId, "eventId must not be null");
+        Preconditions.checkNotNull(principal, "principal must not be null");
+        EventDetail detail = eventFacade.getEventDetail(principal.getName(), groupId, eventId);
+
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(EventApiMapper.toResponse(detail));
     }
 }

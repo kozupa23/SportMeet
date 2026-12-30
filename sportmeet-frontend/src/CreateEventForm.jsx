@@ -513,295 +513,301 @@ export default function CreateEventForm({
               )}
 
               <form noValidate onSubmit={handleSubmit} data-testid="create-event-form">
-                <div className="form-group">
-                  <label htmlFor="event-group-field">
-                    {t('event.create.groupFieldLabel')}
-                  </label>
-                  <div className="event-group-field-row">
-                    <input
-                      id="event-group-field"
-                      type="text"
-                      readOnly
-                      value={activeGroupName}
-                      placeholder={t('event.create.groupFieldPlaceholder')}
-                      disabled={!user || pending}
-                      data-testid="input-event-group"
-                    />
-                    {user && groups.length > 0 && (
-                      <button
-                        type="button"
-                        className="event-pick-group-btn"
-                        disabled={pending || loadingContext}
-                        onClick={() => setIsGroupPickerOpen(true)}
-                        data-testid="open-event-group-picker-btn"
-                      >
-                        {t('event.create.chooseGroupBtn')}
-                      </button>
-                    )}
-                  </div>
-                </div>
+                <div className="event-form-grid">
+                  <div className="event-form-col">
+                    <div className="form-group event-form-group-group">
+                      <label htmlFor="event-group-field">
+                        {t('event.create.groupFieldLabel')}
+                      </label>
+                      <div className="event-group-field-row">
+                        <input
+                          id="event-group-field"
+                          type="text"
+                          readOnly
+                          value={activeGroupName}
+                          placeholder={t('event.create.groupFieldPlaceholder')}
+                          disabled={!user || pending}
+                          data-testid="input-event-group"
+                        />
+                        {user && groups.length > 0 && (
+                          <button
+                            type="button"
+                            className="event-pick-group-btn"
+                            disabled={pending || loadingContext}
+                            onClick={() => setIsGroupPickerOpen(true)}
+                            data-testid="open-event-group-picker-btn"
+                          >
+                            {t('event.create.chooseGroupBtn')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
-                <div className="form-group">
-                  <label htmlFor="event-title">{t('event.create.titleLabel')}</label>
-                  <input
-                    id="event-title"
-                    type="text"
-                    name="title"
-                    maxLength={MAX_TITLE_LENGTH}
-                    placeholder={t('event.create.titlePlaceholder')}
-                    value={formData.title}
-                    disabled={!hasPermissionInTargetGroup || pending}
-                    onBlur={handleBlur}
-                    onChange={handleChange}
-                    aria-invalid={Boolean(touched.title && fieldErrors.title)}
-                    aria-describedby="event-title-error"
-                    data-testid="input-event-title"
-                    required
-                  />
-                  {touched.title && fieldErrors.title && (
-                    <small className="field-error" id="event-title-error" role="alert">
-                      {fieldErrors.title}
-                    </small>
-                  )}
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="event-place">{t('event.create.placeLabel')}</label>
-                  <input
-                    id="event-place"
-                    type="text"
-                    name="place"
-                    maxLength={MAX_PLACE_LENGTH}
-                    placeholder={t('event.create.placePlaceholder')}
-                    value={formData.place}
-                    disabled={!hasPermissionInTargetGroup || pending}
-                    onBlur={handleBlur}
-                    onChange={handleChange}
-                    aria-invalid={Boolean(touched.place && fieldErrors.place)}
-                    aria-describedby="event-place-error"
-                    data-testid="input-event-place"
-                    required
-                  />
-                  {touched.place && fieldErrors.place && (
-                    <small className="field-error" id="event-place-error" role="alert">
-                      {fieldErrors.place}
-                    </small>
-                  )}
-                </div>
-
-                {/* Začátek akce (24h formát HH:MM) */}
-                <div className="form-group">
-                  <label htmlFor="event-starts-at-date">
-                    {t('event.create.startsAtLabel')}
-                  </label>
-                  <div className="event-datetime-split">
-                    <input
-                      id="event-starts-at-date"
-                      type="date"
-                      name="startsAtDate"
-                      value={formData.startsAtDate}
-                      disabled={!hasPermissionInTargetGroup || pending}
-                      onBlur={() =>
-                        setTouched((prev) => ({ ...prev, startsAt: true }))
-                      }
-                      onChange={handleChange}
-                      aria-invalid={Boolean(touched.startsAt && fieldErrors.startsAt)}
-                      aria-describedby="event-starts-at-error"
-                      data-testid="input-event-starts-at-date"
-                      required
-                    />
-                    <input
-                      id="event-starts-at-time"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="18:00"
-                      maxLength={5}
-                      name="startsAtTime"
-                      aria-label={`${t('event.create.startsAtLabel')} (24h HH:MM)`}
-                      value={formData.startsAtTime}
-                      disabled={!hasPermissionInTargetGroup || pending}
-                      onBlur={() =>
-                        setTouched((prev) => ({ ...prev, startsAt: true }))
-                      }
-                      onChange={handleChange}
-                      aria-invalid={Boolean(touched.startsAt && fieldErrors.startsAt)}
-                      aria-describedby="event-starts-at-error"
-                      data-testid="input-event-starts-at-time"
-                      required
-                    />
-                  </div>
-                  {touched.startsAt && fieldErrors.startsAt && (
-                    <small className="field-error" id="event-starts-at-error" role="alert">
-                      {fieldErrors.startsAt}
-                    </small>
-                  )}
-                </div>
-
-                {/* Konec akce (24h formát HH:MM) */}
-                <div className="form-group">
-                  <label htmlFor="event-ends-at-date">
-                    {t('event.create.endsAtLabel')}
-                  </label>
-                  <div className="event-datetime-split">
-                    <input
-                      id="event-ends-at-date"
-                      type="date"
-                      name="endsAtDate"
-                      value={formData.endsAtDate}
-                      disabled={!hasPermissionInTargetGroup || pending}
-                      onBlur={() =>
-                        setTouched((prev) => ({ ...prev, endsAt: true }))
-                      }
-                      onChange={handleChange}
-                      aria-invalid={Boolean(touched.endsAt && fieldErrors.endsAt)}
-                      aria-describedby="event-ends-at-error"
-                      data-testid="input-event-ends-at-date"
-                      required
-                    />
-                    <input
-                      id="event-ends-at-time"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="19:30"
-                      maxLength={5}
-                      name="endsAtTime"
-                      aria-label={`${t('event.create.endsAtLabel')} (24h HH:MM)`}
-                      value={formData.endsAtTime}
-                      disabled={!hasPermissionInTargetGroup || pending}
-                      onBlur={() =>
-                        setTouched((prev) => ({ ...prev, endsAt: true }))
-                      }
-                      onChange={handleChange}
-                      aria-invalid={Boolean(touched.endsAt && fieldErrors.endsAt)}
-                      aria-describedby="event-ends-at-error"
-                      data-testid="input-event-ends-at-time"
-                      required
-                    />
-                  </div>
-                  {touched.endsAt && fieldErrors.endsAt && (
-                    <small className="field-error" id="event-ends-at-error" role="alert">
-                      {fieldErrors.endsAt}
-                    </small>
-                  )}
-                </div>
-
-                {/* Uzávěrka přihlašování (24h formát HH:MM) */}
-                <div className="form-group">
-                  <label htmlFor="event-deadline-date">
-                    {t('event.create.deadlineLabel')}
-                  </label>
-                  <div className="event-datetime-split">
-                    <input
-                      id="event-deadline-date"
-                      type="date"
-                      name="deadlineDate"
-                      value={formData.deadlineDate}
-                      disabled={!hasPermissionInTargetGroup || pending}
-                      onBlur={() =>
-                        setTouched((prev) => ({
-                          ...prev,
-                          registrationDeadline: true,
-                        }))
-                      }
-                      onChange={handleChange}
-                      aria-invalid={Boolean(
-                        touched.registrationDeadline && fieldErrors.registrationDeadline
+                    <div className="form-group event-form-group-title">
+                      <label htmlFor="event-title">{t('event.create.titleLabel')}</label>
+                      <input
+                        id="event-title"
+                        type="text"
+                        name="title"
+                        maxLength={MAX_TITLE_LENGTH}
+                        placeholder={t('event.create.titlePlaceholder')}
+                        value={formData.title}
+                        disabled={!hasPermissionInTargetGroup || pending}
+                        onBlur={handleBlur}
+                        onChange={handleChange}
+                        aria-invalid={Boolean(touched.title && fieldErrors.title)}
+                        aria-describedby="event-title-error"
+                        data-testid="input-event-title"
+                        required
+                      />
+                      {touched.title && fieldErrors.title && (
+                        <small className="field-error" id="event-title-error" role="alert">
+                          {fieldErrors.title}
+                        </small>
                       )}
-                      aria-describedby="event-deadline-help event-deadline-error"
-                      data-testid="input-event-deadline-date"
-                      required
-                    />
-                    <input
-                      id="event-deadline-time"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="18:00"
-                      maxLength={5}
-                      name="deadlineTime"
-                      aria-label={`${t('event.create.deadlineLabel')} (24h HH:MM)`}
-                      value={formData.deadlineTime}
-                      disabled={!hasPermissionInTargetGroup || pending}
-                      onBlur={() =>
-                        setTouched((prev) => ({
-                          ...prev,
-                          registrationDeadline: true,
-                        }))
-                      }
-                      onChange={handleChange}
-                      aria-invalid={Boolean(
-                        touched.registrationDeadline && fieldErrors.registrationDeadline
+                    </div>
+
+                    <div className="form-group event-form-group-place">
+                      <label htmlFor="event-place">{t('event.create.placeLabel')}</label>
+                      <input
+                        id="event-place"
+                        type="text"
+                        name="place"
+                        maxLength={MAX_PLACE_LENGTH}
+                        placeholder={t('event.create.placePlaceholder')}
+                        value={formData.place}
+                        disabled={!hasPermissionInTargetGroup || pending}
+                        onBlur={handleBlur}
+                        onChange={handleChange}
+                        aria-invalid={Boolean(touched.place && fieldErrors.place)}
+                        aria-describedby="event-place-error"
+                        data-testid="input-event-place"
+                        required
+                      />
+                      {touched.place && fieldErrors.place && (
+                        <small className="field-error" id="event-place-error" role="alert">
+                          {fieldErrors.place}
+                        </small>
                       )}
-                      aria-describedby="event-deadline-help event-deadline-error"
-                      data-testid="input-event-deadline-time"
-                      required
-                    />
+                    </div>
+
+                    <div className="form-group event-form-group-description">
+                      <label htmlFor="event-description">
+                        {t('event.create.descriptionLabel')}
+                      </label>
+                      <textarea
+                        id="event-description"
+                        name="description"
+                        rows={4}
+                        maxLength={MAX_DESCRIPTION_LENGTH}
+                        placeholder={t('event.create.descriptionPlaceholder')}
+                        value={formData.description}
+                        disabled={!hasPermissionInTargetGroup || pending}
+                        onBlur={handleBlur}
+                        onChange={handleChange}
+                        aria-invalid={Boolean(touched.description && fieldErrors.description)}
+                        aria-describedby="event-description-help event-description-error"
+                        data-testid="input-event-description"
+                      />
+                      <small className="group-field-help" id="event-description-help">
+                        {t('event.create.descriptionHelp')}
+                      </small>
+                      {touched.description && fieldErrors.description && (
+                        <small className="field-error" id="event-description-error" role="alert">
+                          {fieldErrors.description}
+                        </small>
+                      )}
+                    </div>
                   </div>
-                  <small className="group-field-help" id="event-deadline-help">
-                    {t('event.create.deadlineHelp')}
-                  </small>
-                  {touched.registrationDeadline && fieldErrors.registrationDeadline && (
-                    <small className="field-error" id="event-deadline-error" role="alert">
-                      {fieldErrors.registrationDeadline}
-                    </small>
-                  )}
-                </div>
 
-                <div className="form-group">
-                  <label htmlFor="event-capacity-limit">
-                    {t('event.create.capacityLabel')}
-                  </label>
-                  <input
-                    id="event-capacity-limit"
-                    type="number"
-                    min={1}
-                    step={1}
-                    inputMode="numeric"
-                    name="capacityLimit"
-                    placeholder={t('event.create.capacityPlaceholder')}
-                    value={formData.capacityLimit}
-                    disabled={!hasPermissionInTargetGroup || pending}
-                    onBlur={handleBlur}
-                    onChange={handleChange}
-                    aria-invalid={Boolean(touched.capacityLimit && fieldErrors.capacityLimit)}
-                    aria-describedby="event-capacity-help event-capacity-error"
-                    data-testid="input-event-capacity"
-                  />
-                  <small className="group-field-help" id="event-capacity-help">
-                    {t('event.create.capacityHelp')}
-                  </small>
-                  {touched.capacityLimit && fieldErrors.capacityLimit && (
-                    <small className="field-error" id="event-capacity-error" role="alert">
-                      {fieldErrors.capacityLimit}
-                    </small>
-                  )}
-                </div>
+                  <div className="event-form-col">
+                    {/* Začátek akce (24h formát HH:MM) */}
+                    <div className="form-group event-form-group-starts">
+                      <label htmlFor="event-starts-at-date">
+                        {t('event.create.startsAtLabel')}
+                      </label>
+                      <div className="event-datetime-split">
+                        <input
+                          id="event-starts-at-date"
+                          type="date"
+                          name="startsAtDate"
+                          value={formData.startsAtDate}
+                          disabled={!hasPermissionInTargetGroup || pending}
+                          onBlur={() =>
+                            setTouched((prev) => ({ ...prev, startsAt: true }))
+                          }
+                          onChange={handleChange}
+                          aria-invalid={Boolean(touched.startsAt && fieldErrors.startsAt)}
+                          aria-describedby="event-starts-at-error"
+                          data-testid="input-event-starts-at-date"
+                          required
+                        />
+                        <input
+                          id="event-starts-at-time"
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="18:00"
+                          maxLength={5}
+                          name="startsAtTime"
+                          aria-label={`${t('event.create.startsAtLabel')} (24h HH:MM)`}
+                          value={formData.startsAtTime}
+                          disabled={!hasPermissionInTargetGroup || pending}
+                          onBlur={() =>
+                            setTouched((prev) => ({ ...prev, startsAt: true }))
+                          }
+                          onChange={handleChange}
+                          aria-invalid={Boolean(touched.startsAt && fieldErrors.startsAt)}
+                          aria-describedby="event-starts-at-error"
+                          data-testid="input-event-starts-at-time"
+                          required
+                        />
+                      </div>
+                      {touched.startsAt && fieldErrors.startsAt && (
+                        <small className="field-error" id="event-starts-at-error" role="alert">
+                          {fieldErrors.startsAt}
+                        </small>
+                      )}
+                    </div>
 
-                <div className="form-group">
-                  <label htmlFor="event-description">
-                    {t('event.create.descriptionLabel')}
-                  </label>
-                  <textarea
-                    id="event-description"
-                    name="description"
-                    rows={4}
-                    maxLength={MAX_DESCRIPTION_LENGTH}
-                    placeholder={t('event.create.descriptionPlaceholder')}
-                    value={formData.description}
-                    disabled={!hasPermissionInTargetGroup || pending}
-                    onBlur={handleBlur}
-                    onChange={handleChange}
-                    aria-invalid={Boolean(touched.description && fieldErrors.description)}
-                    aria-describedby="event-description-help event-description-error"
-                    data-testid="input-event-description"
-                  />
-                  <small className="group-field-help" id="event-description-help">
-                    {t('event.create.descriptionHelp')}
-                  </small>
-                  {touched.description && fieldErrors.description && (
-                    <small className="field-error" id="event-description-error" role="alert">
-                      {fieldErrors.description}
-                    </small>
-                  )}
+                    {/* Konec akce (24h formát HH:MM) */}
+                    <div className="form-group event-form-group-ends">
+                      <label htmlFor="event-ends-at-date">
+                        {t('event.create.endsAtLabel')}
+                      </label>
+                      <div className="event-datetime-split">
+                        <input
+                          id="event-ends-at-date"
+                          type="date"
+                          name="endsAtDate"
+                          value={formData.endsAtDate}
+                          disabled={!hasPermissionInTargetGroup || pending}
+                          onBlur={() =>
+                            setTouched((prev) => ({ ...prev, endsAt: true }))
+                          }
+                          onChange={handleChange}
+                          aria-invalid={Boolean(touched.endsAt && fieldErrors.endsAt)}
+                          aria-describedby="event-ends-at-error"
+                          data-testid="input-event-ends-at-date"
+                          required
+                        />
+                        <input
+                          id="event-ends-at-time"
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="19:30"
+                          maxLength={5}
+                          name="endsAtTime"
+                          aria-label={`${t('event.create.endsAtLabel')} (24h HH:MM)`}
+                          value={formData.endsAtTime}
+                          disabled={!hasPermissionInTargetGroup || pending}
+                          onBlur={() =>
+                            setTouched((prev) => ({ ...prev, endsAt: true }))
+                          }
+                          onChange={handleChange}
+                          aria-invalid={Boolean(touched.endsAt && fieldErrors.endsAt)}
+                          aria-describedby="event-ends-at-error"
+                          data-testid="input-event-ends-at-time"
+                          required
+                        />
+                      </div>
+                      {touched.endsAt && fieldErrors.endsAt && (
+                        <small className="field-error" id="event-ends-at-error" role="alert">
+                          {fieldErrors.endsAt}
+                        </small>
+                      )}
+                    </div>
+
+                    {/* Uzávěrka přihlašování (24h formát HH:MM) */}
+                    <div className="form-group event-form-group-deadline">
+                      <label htmlFor="event-deadline-date">
+                        {t('event.create.deadlineLabel')}
+                      </label>
+                      <div className="event-datetime-split">
+                        <input
+                          id="event-deadline-date"
+                          type="date"
+                          name="deadlineDate"
+                          value={formData.deadlineDate}
+                          disabled={!hasPermissionInTargetGroup || pending}
+                          onBlur={() =>
+                            setTouched((prev) => ({
+                              ...prev,
+                              registrationDeadline: true,
+                            }))
+                          }
+                          onChange={handleChange}
+                          aria-invalid={Boolean(
+                            touched.registrationDeadline && fieldErrors.registrationDeadline
+                          )}
+                          aria-describedby="event-deadline-help event-deadline-error"
+                          data-testid="input-event-deadline-date"
+                          required
+                        />
+                        <input
+                          id="event-deadline-time"
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="18:00"
+                          maxLength={5}
+                          name="deadlineTime"
+                          aria-label={`${t('event.create.deadlineLabel')} (24h HH:MM)`}
+                          value={formData.deadlineTime}
+                          disabled={!hasPermissionInTargetGroup || pending}
+                          onBlur={() =>
+                            setTouched((prev) => ({
+                              ...prev,
+                              registrationDeadline: true,
+                            }))
+                          }
+                          onChange={handleChange}
+                          aria-invalid={Boolean(
+                            touched.registrationDeadline && fieldErrors.registrationDeadline
+                          )}
+                          aria-describedby="event-deadline-help event-deadline-error"
+                          data-testid="input-event-deadline-time"
+                          required
+                        />
+                      </div>
+                      <small className="group-field-help" id="event-deadline-help">
+                        {t('event.create.deadlineHelp')}
+                      </small>
+                      {touched.registrationDeadline && fieldErrors.registrationDeadline && (
+                        <small className="field-error" id="event-deadline-error" role="alert">
+                          {fieldErrors.registrationDeadline}
+                        </small>
+                      )}
+                    </div>
+
+                    <div className="form-group event-form-group-capacity">
+                      <label htmlFor="event-capacity-limit">
+                        {t('event.create.capacityLabel')}
+                      </label>
+                      <input
+                        id="event-capacity-limit"
+                        type="number"
+                        min={1}
+                        step={1}
+                        inputMode="numeric"
+                        name="capacityLimit"
+                        placeholder={t('event.create.capacityPlaceholder')}
+                        value={formData.capacityLimit}
+                        disabled={!hasPermissionInTargetGroup || pending}
+                        onBlur={handleBlur}
+                        onChange={handleChange}
+                        aria-invalid={Boolean(touched.capacityLimit && fieldErrors.capacityLimit)}
+                        aria-describedby="event-capacity-help event-capacity-error"
+                        data-testid="input-event-capacity"
+                      />
+                      <small className="group-field-help" id="event-capacity-help">
+                        {t('event.create.capacityHelp')}
+                      </small>
+                      {touched.capacityLimit && fieldErrors.capacityLimit && (
+                        <small className="field-error" id="event-capacity-error" role="alert">
+                          {fieldErrors.capacityLimit}
+                        </small>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
                 <div className="event-form-actions">

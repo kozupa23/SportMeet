@@ -46,7 +46,7 @@ Entity na sebe neodkazují přes JPA vazby, drží jen ID, takže nehrozí necht
 | `POST` | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments` | Přidání samostatného komentáře (`content`), `201` |
 | `POST` | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments/{commentId}/replies` | Odpověď na komentář `commentId` (`content`), `201` |
 
-Všechny vyžadují přihlášení (session cookie `SESSION`). CSRF token potřebují jen `POST`. `size` je 1–100, výchozí 20. Příklady odpovědí, chybové stavy a pokyny pro frontend jsou v [REST API dokumentaci](../docs/REST_API.md) (sekce 15), strojový kontrakt v [OpenAPI specifikaci](../docs/openapi.yaml).
+Všechny vyžadují přihlášení (session cookie `SESSION`). CSRF token potřebují jen `POST`. `size` je 1–100, výchozí 20. Příklady odpovědí, chybové stavy a pokyny pro frontend jsou v [REST API dokumentaci](../docs/REST_API.md) (sekce 16), strojový kontrakt v [OpenAPI specifikaci](../docs/openapi.yaml).
 
 ## Kdo smí číst a psát
 

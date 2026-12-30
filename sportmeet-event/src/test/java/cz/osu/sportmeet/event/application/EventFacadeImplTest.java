@@ -9,6 +9,7 @@ import cz.osu.sportmeet.event.domain.EventStatus;
 import cz.osu.sportmeet.event.persistence.entity.Event;
 import cz.osu.sportmeet.event.persistence.repository.EventRepository;
 import cz.osu.sportmeet.group.api.access.GroupEventAccessFacade;
+import cz.osu.sportmeet.user.api.lookup.UserLookupFacade;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -52,7 +53,7 @@ class EventFacadeImplTest
             return event;
         });
         EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator(),
-                mock(ApplicationEventPublisher.class));
+                mock(UserLookupFacade.class), mock(ApplicationEventPublisher.class));
         OffsetDateTime tomorrow = OffsetDateTime.now(ZoneOffset.UTC).plusDays(2);
 
         CreatedEvent created = facade.createEvent("organizer", 42L,
@@ -83,7 +84,8 @@ class EventFacadeImplTest
             field.set(event, 100L);
             return event;
         });
-        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator(), events);
+        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator(),
+                mock(UserLookupFacade.class), events);
         OffsetDateTime tomorrow = OffsetDateTime.now(ZoneOffset.UTC).plusDays(2);
 
         facade.createEvent("organizer", 42L, new CreateEventInput("Florbal", null, "Hall", tomorrow,
@@ -104,7 +106,8 @@ class EventFacadeImplTest
         EventRepository repository = mock(EventRepository.class);
         GroupEventAccessFacade access = mock(GroupEventAccessFacade.class);
         ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
-        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator(), events);
+        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator(),
+                mock(UserLookupFacade.class), events);
         OffsetDateTime yesterday = OffsetDateTime.now(ZoneOffset.UTC).minusDays(1);
         CreateEventInput input = new CreateEventInput("Florbal", null, "Hall", yesterday,
                 yesterday.plusHours(2), yesterday.minusDays(1), null);
