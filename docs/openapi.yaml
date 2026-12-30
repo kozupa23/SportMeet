@@ -858,6 +858,62 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetail' }
+  /api/v1/groups/{groupId}/events/{eventId}/discussion/stream:
+    get:
+      tags: [Discussions]
+      summary: Receive new comments of an event discussion
+      description: |
+        Server-Sent Events. The response stays open and carries every comment and reply stored in any thread of the
+        discussion, including those of the caller. Permissions are the same as for reading the discussion and are
+        checked again before every comment; a reader who has lost access receives nothing more and the stream ends.
+        An event without a discussion opens a stream too.
+        Events: `ready` (data `{}`) once new comments are being delivered, then `COMMENT_CREATED` for a top-level
+        comment and `REPLY_CREATED` for a reply, both with DiscussionStreamMessage as data. A comment line
+        `:keep-alive` is sent every 15 seconds.
+        Load the discussion after every `ready`, also after a reconnection, and merge comments by their id:
+        missed events are not repeated, there are no event ids and the order is not guaranteed. New threads are not
+        announced.
+        The stream ends after 10 minutes at the latest, and also on logout, password reset, server shutdown or
+        overload. The reason is not sent. EventSource connects again after the end of a stream, but gives up for
+        good after any answer other than 200, including 5xx; the client then has to open a new one itself.
+      parameters:
+        - $ref: '#/components/parameters/DiscussionGroupId'
+        - $ref: '#/components/parameters/DiscussionEventId'
+      responses:
+        '200':
+          description: Open stream of events
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Data of COMMENT_CREATED and REPLY_CREATED is a DiscussionStreamMessage in JSON
+              example: |
+                event:ready
+                data:{}
+
+                event:COMMENT_CREATED
+                data:{"type":"COMMENT_CREATED","context":{"type":"EVENT","eventId":12,"discussionId":5},"comment":{"id":41,"threadId":7,"parentId":null,"content":"Kde je sraz?","author":{"id":3,"displayName":"Petr"},"createdAt":"2026-12-30T17:06:00Z","replyCount":0}}
+        '400':
+          description: Title "Invalid discussion request", detail "Identifiers must be numbers."
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '401': { description: Not authenticated; no response body }
+        '403':
+          description: |
+            The signed-in user's account is no longer ACTIVE (title "User account not active"), or the user is not
+            a member of a public group (title "Operation not allowed", detail "You are not allowed to read this
+            discussion.").
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '404':
+          description: |
+            Title "Group not found" (missing or invalidated, or private and the user is not a member) or
+            "Event not found" (missing, invalidated or of another group).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
   /api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments/{commentId}/replies:
     post:
       tags: [Discussions]
@@ -1331,6 +1387,20 @@ components:
         author: { $ref: '#/components/schemas/AuthorResponse' }
         createdAt: { type: string, format: date-time, description: UTC }
         replyCount: { type: integer, format: int64, minimum: 0, description: Number of direct valid replies }
+    DiscussionStreamMessage:
+      type: object
+      description: Data of the events COMMENT_CREATED and REPLY_CREATED of the discussion stream
+      required: [type, context, comment]
+      properties:
+        type: { type: string, enum: [COMMENT_CREATED, REPLY_CREATED], description: Same as the name of the event }
+        context:
+          type: object
+          required: [type, eventId, discussionId]
+          properties:
+            type: { type: string, enum: [EVENT] }
+            eventId: { type: integer, format: int64 }
+            discussionId: { type: integer, format: int64 }
+        comment: { $ref: '#/components/schemas/CommentResponse' }
     CommentPageResponse:
       type: object
       required: [content, nextCursor]

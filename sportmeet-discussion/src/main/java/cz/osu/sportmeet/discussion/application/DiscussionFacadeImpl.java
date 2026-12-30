@@ -11,6 +11,7 @@ import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException;
+import cz.osu.sportmeet.discussion.application.realtime.CommentCreated;
 import cz.osu.sportmeet.discussion.persistence.entity.Discussion;
 import cz.osu.sportmeet.discussion.persistence.entity.DiscussionComment;
 import cz.osu.sportmeet.discussion.persistence.entity.DiscussionThread;
@@ -24,6 +25,7 @@ import cz.osu.sportmeet.user.api.lookup.UserSummary;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -63,6 +65,7 @@ public class DiscussionFacadeImpl implements DiscussionFacade
     private final DiscussionThreadRepository threadRepository;
     private final DiscussionCommentRepository commentRepository;
     private final UserLookupFacade userLookupFacade;
+    private final ApplicationEventPublisher events;
 
     /**
      * Creates the facade.
@@ -72,12 +75,14 @@ public class DiscussionFacadeImpl implements DiscussionFacade
      * @param threadRepository      thread persistence
      * @param commentRepository     comment persistence
      * @param userLookupFacade      identification of authors
+     * @param events                publisher of stored comments for the open discussions
      */
     public DiscussionFacadeImpl(EventDiscussionAccess eventDiscussionAccess,
                                 DiscussionRepository discussionRepository,
                                 DiscussionThreadRepository threadRepository,
                                 DiscussionCommentRepository commentRepository,
-                                UserLookupFacade userLookupFacade)
+                                UserLookupFacade userLookupFacade,
+                                ApplicationEventPublisher events)
     {
         this.eventDiscussionAccess =
                 Preconditions.checkNotNull(eventDiscussionAccess, "eventDiscussionAccess must not be null");
@@ -86,6 +91,7 @@ public class DiscussionFacadeImpl implements DiscussionFacade
         this.threadRepository = Preconditions.checkNotNull(threadRepository, "threadRepository must not be null");
         this.commentRepository = Preconditions.checkNotNull(commentRepository, "commentRepository must not be null");
         this.userLookupFacade = Preconditions.checkNotNull(userLookupFacade, "userLookupFacade must not be null");
+        this.events = Preconditions.checkNotNull(events, "events must not be null");
     }
 
     /**
@@ -221,12 +227,12 @@ public class DiscussionFacadeImpl implements DiscussionFacade
         // Access comes first, so that a non-member gets the same answer whatever text they send.
         EventWriteAccess access = eventDiscussionAccess.requireWriteAccess(login, groupId, eventId);
         String normalizedContent = CommentContent.normalize(content);
-        requireThread(access.event().id(), threadId);
+        Long discussionId = requireThread(access.event().id(), threadId);
 
         DiscussionComment comment = commentRepository.save(
                 DiscussionComment.createTopLevel(threadId, access.userId(), normalizedContent, now()));
 
-        return view(comment, authors(List.of(access.userId())), 0);
+        return announced(access.event().id(), discussionId, view(comment, authors(List.of(access.userId())), 0));
     }
 
     /**
@@ -246,14 +252,14 @@ public class DiscussionFacadeImpl implements DiscussionFacade
         // Access comes first, so that a non-member gets the same answer whatever text they send.
         EventWriteAccess access = eventDiscussionAccess.requireWriteAccess(login, groupId, eventId);
         String normalizedContent = CommentContent.normalize(content);
-        requireThread(access.event().id(), threadId);
+        Long discussionId = requireThread(access.event().id(), threadId);
         DiscussionComment parent = commentRepository.findValidForReply(parentId, threadId)
                 .orElseThrow(DiscussionCommentNotFoundException::new);
 
         DiscussionComment reply = commentRepository.save(
                 DiscussionComment.createReply(parent, access.userId(), normalizedContent, now()));
 
-        return view(reply, authors(List.of(access.userId())), 0);
+        return announced(access.event().id(), discussionId, view(reply, authors(List.of(access.userId())), 0));
     }
 
     /**
@@ -268,14 +274,29 @@ public class DiscussionFacadeImpl implements DiscussionFacade
     /**
      * Requires a valid thread of the discussion of the event. The thread is always looked up within that discussion,
      * so an identifier from elsewhere gives no access to foreign content.
+     *
+     * @return identifier of that discussion
      */
-    private void requireThread(Long eventId, Long threadId)
+    private Long requireThread(Long eventId, Long threadId)
     {
         Long discussionId = findDiscussion(eventId)
                 .map(Discussion::getId)
                 .orElseThrow(DiscussionThreadNotFoundException::new);
         threadRepository.findByIdAndDiscussionIdAndValidTrue(threadId, discussionId)
                 .orElseThrow(DiscussionThreadNotFoundException::new);
+
+        return discussionId;
+    }
+
+    /**
+     * Announces a stored comment to the open discussions. It is the last step of the use case, so whatever fails
+     * before it leaves nothing to announce; a later rollback is recognized by the listener.
+     */
+    private CommentView announced(Long eventId, Long discussionId, CommentView comment)
+    {
+        events.publishEvent(new CommentCreated(eventId, discussionId, comment));
+
+        return comment;
     }
 
     /**

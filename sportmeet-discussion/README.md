@@ -2,7 +2,7 @@
 
 ## Účel modulu
 
-`sportmeet-discussion` vlastní diskuze, jejich vlákna a komentáře. Aktuální implementace pokrývá **čtení diskuze u sportovní akce** (US-07-01), **zakládání vláken** (US-07-02), **přidávání komentářů** (US-07-03) a **odpovídání na ně** (US-07-04): člen skupiny vidí vlákna, komentáře a odpovědi k danému termínu, může založit nové vlákno, napsat do něj komentář a odpovědět na komentář nebo na jinou odpověď. Diskuze akce vzniká spolu s akcí. Jde o organizační domluvu pod akcí, ne o plnohodnotný chat.
+`sportmeet-discussion` vlastní diskuze, jejich vlákna a komentáře. Aktuální implementace pokrývá **čtení diskuze u sportovní akce** (US-07-01), **zakládání vláken** (US-07-02), **přidávání komentářů** (US-07-03), **odpovídání na ně** (US-07-04) a **nové komentáře v reálném čase** (US-07-05): člen skupiny vidí vlákna, komentáře a odpovědi k danému termínu, může založit nové vlákno, napsat do něj komentář, odpovědět na komentář nebo na jinou odpověď a v otevřené diskuzi vidí nové příspěvky bez obnovení stránky. Diskuze akce vzniká spolu s akcí. Jde o organizační domluvu pod akcí, ne o plnohodnotný chat.
 
 Skupiny, akce a uživatele modul nevlastní a ptá se na ně jen přes veřejné kontrakty jejich modulů. Autentizaci session zajišťuje `sportmeet-app`.
 
@@ -13,23 +13,25 @@ Základní package: `cz.osu.sportmeet.discussion`.
 ```text
 src/
 ├── main/java/cz/osu/sportmeet/discussion/
-│   ├── api/                        # REST controller, mapování DTO a HTTP chyb
+│   ├── api/                        # REST controllery, SSE stream, mapování DTO a HTTP chyb
+│   │   ├── access/                 # DiscussionStreamAccess (ukončení streamů), DiscussionStreamAuthentication (platí ještě přihlášení?)
 │   │   └── dto/                    # CreateThreadRequest, CreateCommentRequest, EventDiscussionResponse, …
 │   ├── application/                # DiscussionFacade(Impl), EventDiscussionAccess, EventDiscussionCreator,
 │   │   │                           # ThreadTitle, CommentContent, CommentCursor
 │   │   ├── dto/                    # EventDiscussion, EventWriteAccess, ThreadSummary, CommentView, CommentPage
+│   │   ├── realtime/               # CommentCreated, DiscussionStreams a jejich vlákna
 │   │   └── exception/              # Aplikační výjimky
 │   └── persistence/
 │       ├── entity/                 # Discussion, DiscussionThread, DiscussionComment
 │       ├── repository/             # Spring Data repository, ReplyCount
 │       └── schema/                 # Názvy databázových objektů
-└── test/java/.../discussion/       # Unit testy přístupu, fasády, vzniku diskuze, názvu, textu, kurzoru, entit a mapování
+└── test/java/.../discussion/       # Unit testy přístupu, fasády, vzniku diskuze, názvu, textu, kurzoru, doručování, entit a mapování
 ```
 
 | Vrstva | Odpovědnost |
 |---|---|
 | `api` | HTTP endpointy, převod odpovědi (časy v UTC) a mapování chyb na `ProblemDetail` |
-| `application` | Kontrola stránkování, kurzoru, názvu vlákna a textu komentáře, oprávnění ke čtení a zápisu, transakce, vznik diskuze s akcí, skládání odpovědi |
+| `application` | Kontrola stránkování, kurzoru, názvu vlákna a textu komentáře, oprávnění ke čtení a zápisu, transakce, vznik diskuze s akcí, skládání odpovědi, doručování nových komentářů |
 | `persistence` | Entity, repository a databázové názvy |
 
 Balíček `domain` modul zatím nemá: diskuze ani vlákna zatím nemají vlastní stavy a přechody mezi nimi.
@@ -42,6 +44,7 @@ Entity na sebe neodkazují přes JPA vazby, drží jen ID, takže nehrozí necht
 |---|---|---|
 | `GET` | `/api/v1/groups/{groupId}/events/{eventId}/discussion` | Diskuze akce a stránka vláken (`page`, `size`) |
 | `GET` | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments` | Jedna úroveň komentářů vlákna (`parentId`, `cursor`, `size`) |
+| `GET` | `/api/v1/groups/{groupId}/events/{eventId}/discussion/stream` | Stream nových komentářů a odpovědí (`text/event-stream`) |
 | `POST` | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads` | Založení vlákna (`title`), `201` s `Location` |
 | `POST` | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments` | Přidání samostatného komentáře (`content`), `201` |
 | `POST` | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments/{commentId}/replies` | Odpověď na komentář `commentId` (`content`), `201` |
@@ -50,7 +53,7 @@ Všechny vyžadují přihlášení (session cookie `SESSION`). CSRF token potře
 
 ## Kdo smí číst a psát
 
-Pravidla jsou na **jednom místě**, v `application.EventDiscussionAccess`: čtecí endpointy volají `requireReadAccess(login, groupId, eventId)`, založení vlákna, přidání komentáře a odpověď `requireWriteAccess(login, groupId, eventId)`. Volají se při každém požadavku ještě před načtením diskuze a nic se necachuje.
+Pravidla jsou na **jednom místě**, v `application.EventDiscussionAccess`: čtecí endpointy volají `requireReadAccess(login, groupId, eventId)`, založení vlákna, přidání komentáře a odpověď `requireWriteAccess(login, groupId, eventId)`. Volají se při každém požadavku ještě před načtením diskuze, u streamu navíc před každým odeslaným komentářem, a nic se necachuje.
 
 Dnes mají obě metody stejné podmínky i pořadí kontrol. Oddělené jsou schválně, aby šlo pravidlo pro zápis změnit (například u zrušené akce) bez dopadu na čtení. Zápisová metoda navíc vrací ID uživatele, ze kterého je autor vlákna nebo komentáře.
 
@@ -77,6 +80,33 @@ Tělo smí obsahovat jen `content`. `parentId` se odmítne jako každé neznám�
 - **Rodiče určuje jen URL.** Bez něj se odpověď nedá poslat, takže z ní omylem nevznikne samostatný komentář. Tělo smí obsahovat jen `content`.
 - **Rodič** musí být platný komentář téhož vlákna, jinak `404 Comment not found`. Může to být i odpověď; ukládá se vždy bezprostřední rodič, ne začátek větve, a hloubka není omezená. Vlákno si nová odpověď bere od rodiče (`DiscussionComment.createReply`). Kontroluje se jen přímý rodič, ne jeho předci.
 - **Zámek.** Rodič se čte se sdíleným zámkem (`findValidForReply`, `PESSIMISTIC_READ`, v PostgreSQL `FOR SHARE`), aby ho nikdo nezneplatnil mezi kontrolou a uložením odpovědi. Složený cizí klíč to nezajistí, protože hlídá jen existenci a vlákno. Zámek je sdílený, takže souběžné odpovědi na stejný komentář na sebe nečekají. Budoucí mazání nebo úprava komentáře na dokončení odpovědi krátce počká.
+
+## Nové komentáře v reálném čase
+
+Nový komentář se k otevřeným diskuzím dostane přes Server-Sent Events: prohlížeč drží otevřenou jednu HTTP odpověď a server do ní zapisuje. Stačí to, protože data tečou jen ze serveru; píše se dál běžným `POST`.
+
+1. `DiscussionFacadeImpl` po uložení zveřejní uvnitř transakce událost `CommentCreated`.
+2. `DiscussionStreams.onCommentCreated` ji díky `@TransactionalEventListener(AFTER_COMMIT)` dostane až **po commitu**. Vrácený komentář se tak nikdy nerozešle a kdo na zprávu zareaguje dotazem, ten už komentář najde. Selhání doručení odpověď autorovi ani uložený komentář nezmění.
+3. Pro každý otevřený stream téže akce se na samostatném vlákně znovu zavolá `requireReadAccess` a teprve pak se komentář odešle.
+4. `SseDiscussionStream` ho převede na stejný `CommentResponse`, jaký vrací výpis.
+
+Proti vzniku diskuze je to schválně naopak: diskuze musí vzniknout spolu s akcí, takže listener běží v transakci. Doručení nic neukládá, takže patří až za ni.
+
+- **Otevřený stream není oprávnění.** Když kontrola neprojde z jakéhokoli důvodu, včetně výpadku databáze, nic se nepošle a stream skončí. Kdo číst smí, otevře nový a zbytek dočte přes REST. Prohlížeč to zvládne sám, jen dokud server neodpoví chybou; co má pak udělat frontend, popisuje REST dokumentace.
+- **Přihlášení se ověřuje jen při otevření**, proto stream končí nejpozději po 10 minutách a `DiscussionStreamCleanup` v `sportmeet-app` ho ukončí hned při odhlášení a obnově hesla.
+- **Otevření souběžné s odhlášením.** Požadavek ověřený před odhlášením se může zaregistrovat až po úklidu a ten by ho minul. Stream se proto nejdřív zaregistruje, pak se přes `DiscussionStreamAuthentication` znovu podívá do uložených dat, jestli session existuje a heslo se nezměnilo, a teprve potom něco pošle; jinak vrátí `401`.
+- **`HEAD` se odmítá** (`405`). Spring by jinak otevřel stream bez těla, na kterém nejde poznat, že klient odešel.
+- **Dva druhy vláken** (`DiscussionStreamConfiguration`). Kontrola práv potřebuje databázi, proto jen 4 vlákna a fronta 1000; při zaplnění se stream ukončí, místo aby čekal autor. Zápis do sítě může u klienta, který přestal číst, dlouho stát, proto má každý vlastní virtuální vlákno a nezdrží ostatní. Zápisy do jednoho streamu jdou po jednom a každý až na řadě zjistí, jestli stream ještě trvá, takže po odhlášení se čekající zahodí.
+- **Stream nedrží databázové spojení.** Umožňuje to `spring.jpa.open-in-view=false` v `sportmeet-app`; se zapnutým by každá otevřená diskuze zabrala jedno spojení z poolu.
+- **Vypnutí aplikace** ukončí streamy hned na začátku. Server totiž čeká na běžící požadavky až 30 sekund a otevřený stream je jeden z nich.
+- **Do logu** jde jen ID, počet, čas a název třídy výjimky. Zpráva výjimky ze `SseEmitter.send` obsahuje odesílaná data, tedy text komentáře.
+
+| Nastavení | Výchozí | Význam |
+|---|---|---|
+| `sportmeet.discussion.stream.timeout` | `PT10M` | nejdelší život streamu, musí být kladný |
+| `sportmeet.discussion.stream.keep-alive` | `PT15S` | pauza mezi řádky, které drží spojení a odhalí odpojeného klienta |
+
+**Známé meze:** seznam streamů je v paměti, takže funguje pro jednu instanci aplikace. Zmeškané zprávy se neopakují. Počet streamů na uživatele není omezený. Klientovi, který zmizí bez uzavření spojení (uspaný notebook, ztracená síť), může stream zůstat až do konce doby života. Otevřená diskuze prodlužuje přihlášení, protože se prohlížeč každých 10 minut připojí znovu.
 
 ## Vznik diskuze s akcí
 
@@ -131,6 +161,8 @@ Modul závisí na `sportmeet-common`, `sportmeet-user`, `sportmeet-group` a `spo
 | `EventLookupFacade` (`event.api.access`) | platná akce dané skupiny a její název |
 | `EventCreated` (`event.api.lifecycle`) | událost o nové akci, na kterou vzniká diskuze |
 
+Naopak `api.access.DiscussionStreamAccess` modul nabízí ostatním: `closeStreams(login)` ukončí všechny otevřené streamy uživatele. `api.access.DiscussionStreamAuthentication` naopak implementuje `sportmeet-app` (`SessionStreamAuthentication`), protože session vlastní ona.
+
 Modul `event` o diskuzích nic neví, závislost vede jen směrem z `discussion`.
 
 Ostatní moduly nesmí sahat do vnitřku `discussion`; pravidla hlídá `ArchitectureTest` v `sportmeet-app`.
@@ -139,9 +171,9 @@ Tabulky `T_DISCUSSION`, `T_DISCUSSION_THREAD` a `T_DISCUSSION_COMMENT` zakládá
 
 ## Testování
 
-- **Unit testy modulu:** pravidla přístupu, fasáda, vznik diskuze (`EventDiscussionCreatorTest`), pravidla názvu (`ThreadTitleTest`) a textu komentáře (`CommentContentTest`), entity, kurzor, mapování odpovědí a chyb.
-- **`sportmeet-app` na H2:** `EventThreadCreationHttpTest` (založení vlákna), `EventCommentCreationHttpTest` (přidání komentáře), `EventReplyCreationHttpTest` (odpovědi), `EventDiscussionTransactionTest` (akce se vrátí zpět, když diskuzi nejde uložit), `EventCommentTransactionTest` (komentář i odpověď se vrátí zpět, když operace po uložení selže), `EventCreationHttpTest` (nová akce má jednu diskuzi), `EventDiscussionHttpTest`, `EventDiscussionCommentsHttpTest`, `DiscussionPersistenceTest` a `DiscussionQueryCountTest` (počet SQL dotazů nezávisí na velikosti stránky). Testy čtení vkládají data diskuzí přímo do databáze, protože potřebují přesné časy, neplatné záznamy a odpovědi.
-- **PostgreSQL:** `DiscussionPostgresTest` (Testcontainers, 14 testů včetně souběžných vláken, komentářů a odpovědí, zámku na rodiči a rollbacku) potřebuje běžící **Docker**. Bez něj se přeskočí a sestavení projde, proto ve výpisu zkontroluj, jestli opravdu proběhl.
+- **Unit testy modulu:** pravidla přístupu, fasáda, vznik diskuze (`EventDiscussionCreatorTest`), pravidla názvu (`ThreadTitleTest`) a textu komentáře (`CommentContentTest`), doručování (`DiscussionStreamsTest`), entity, kurzor, mapování odpovědí a chyb.
+- **`sportmeet-app` na H2:** `EventThreadCreationHttpTest` (založení vlákna), `EventCommentCreationHttpTest` (přidání komentáře), `EventReplyCreationHttpTest` (odpovědi), `EventDiscussionTransactionTest` (akce se vrátí zpět, když diskuzi nejde uložit), `EventCommentTransactionTest` (komentář i odpověď se vrátí zpět, když operace po uložení selže; doručuje se až po commitu), `EventDiscussionStreamHttpTest` (co přijde, kdo smí poslouchat a co stream ukončí), `EventDiscussionStreamLifecycleTest` (doba života, spojení do databáze, zmizelý klient), `EventDiscussionStreamRevocationTest` (otevření souběžné s odhlášením a změnou hesla), `EventDiscussionStreamShutdownTest` (vypnutí na streamy nečeká), `EventCreationHttpTest` (nová akce má jednu diskuzi), `EventDiscussionHttpTest`, `EventDiscussionCommentsHttpTest`, `DiscussionPersistenceTest` a `DiscussionQueryCountTest` (počet SQL dotazů nezávisí na velikosti stránky). Testy čtení vkládají data diskuzí přímo do databáze, protože potřebují přesné časy, neplatné záznamy a odpovědi.
+- **PostgreSQL:** `DiscussionPostgresTest` (Testcontainers, 16 testů včetně souběžných vláken, komentářů a odpovědí, jejich doručení, zámku na rodiči a rollbacku) potřebuje běžící **Docker**. Bez něj se přeskočí a sestavení projde, proto ve výpisu zkontroluj, jestli opravdu proběhl.
 
 ```bash
 ./mvnw -pl sportmeet-discussion -am test
@@ -155,6 +187,7 @@ Na Windows použijte `mvnw.cmd`.
 - úpravy, mazání a moderace;
 - detail jednoho vlákna (`GET` na adrese z `Location`);
 - doplnění diskuze akcím vytvořeným dřív;
-- realtime doručování nových komentářů;
+- oznámení nových vláken, úprav a mazání přes stream;
+- doručování mezi více instancemi aplikace;
 - skupinová diskuze (US-07-06); databáze na ni je připravená, API ne;
 - přístup přes účast `GOING` (UC-06).

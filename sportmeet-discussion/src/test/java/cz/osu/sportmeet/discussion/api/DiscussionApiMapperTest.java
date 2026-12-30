@@ -4,12 +4,14 @@ import cz.osu.sportmeet.common.application.PageResult;
 import cz.osu.sportmeet.discussion.api.dto.AuthorResponse;
 import cz.osu.sportmeet.discussion.api.dto.CommentPageResponse;
 import cz.osu.sportmeet.discussion.api.dto.CommentResponse;
+import cz.osu.sportmeet.discussion.api.dto.DiscussionStreamMessage;
 import cz.osu.sportmeet.discussion.api.dto.EventDiscussionResponse;
 import cz.osu.sportmeet.discussion.api.dto.ThreadResponse;
 import cz.osu.sportmeet.discussion.application.dto.CommentPage;
 import cz.osu.sportmeet.discussion.application.dto.CommentView;
 import cz.osu.sportmeet.discussion.application.dto.EventDiscussion;
 import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
+import cz.osu.sportmeet.discussion.application.realtime.CommentCreated;
 import cz.osu.sportmeet.user.api.lookup.UserSummary;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
@@ -20,7 +22,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Tests conversion of an event discussion into its REST representation.
+ * Tests conversion of an event discussion and of its new comments into the REST representation.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -58,6 +60,32 @@ class DiscussionApiMapperTest
 
         assertThat(response).isEqualTo(new ThreadResponse(7L, "Transport", new AuthorResponse(3L, "Petr"),
                 OffsetDateTime.parse("2026-12-20T17:05:00Z")));
+    }
+
+    @Test
+    void mapsNewCommentLikeTheListAndNamesItsPlace()
+    {
+        CommentView comment = new CommentView(41L, 7L, null, "Where do we meet?", new UserSummary(3L, "Petr"),
+                OffsetDateTime.parse("2026-12-20T18:06:00+01:00"), 0);
+
+        DiscussionStreamMessage message = DiscussionApiMapper.toMessage(new CommentCreated(12L, 5L, comment));
+
+        assertThat(message.type()).isEqualTo("COMMENT_CREATED");
+        assertThat(message.context()).isEqualTo(new DiscussionStreamMessage.Context("EVENT", 12L, 5L));
+        assertThat(message.comment()).isEqualTo(DiscussionApiMapper.toResponse(comment));
+    }
+
+    @Test
+    void mapsNewReplyWithItsDirectParent()
+    {
+        CommentView reply = new CommentView(42L, 7L, 41L, "Here", new UserSummary(3L, "Petr"),
+                OffsetDateTime.parse("2026-12-20T18:07:00+01:00"), 0);
+
+        DiscussionStreamMessage message = DiscussionApiMapper.toMessage(new CommentCreated(12L, 5L, reply));
+
+        assertThat(message.type()).isEqualTo("REPLY_CREATED");
+        assertThat(message.comment()).isEqualTo(DiscussionApiMapper.toResponse(reply));
+        assertThat(message.comment().parentId()).isEqualTo(41L);
     }
 
     @Test

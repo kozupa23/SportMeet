@@ -1,4 +1,3 @@
-odkazy REST_API: 1
 # SportMeet – REST API v1
 
 **Base URL (lokálně):** `http://localhost:8080`; konfigurace `SERVER_PORT` ji může změnit. Produkční komunikace má probíhat přes HTTPS.
@@ -29,6 +28,7 @@ odkazy REST_API: 1
 | POST | `/api/v1/groups/{groupId}/events` | event | ano | **ano** | 201 JSON + Location |
 | GET | `/api/v1/groups/{groupId}/events/{eventId}/discussion` | discussion | ano | ne | 200 JSON |
 | GET | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments` | discussion | ano | ne | 200 JSON |
+| GET | `/api/v1/groups/{groupId}/events/{eventId}/discussion/stream` | discussion | ano | ne | 200 `text/event-stream` |
 | POST | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads` | discussion | ano | **ano** | 201 JSON + Location |
 | POST | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments` | discussion | ano | **ano** | 201 JSON |
 | POST | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments/{commentId}/replies` | discussion | ano | **ano** | 201 JSON |
@@ -696,13 +696,13 @@ Autorizace probíhá při každém požadavku, i pro PUBLIC skupinu. Odpověď m
 Chyby používají existující konvence `ProblemDetail`; bezpečnostní a technické chyby nemusí mít JSON tělo.
 GET nemění stav, verzi ani auditní údaje doménových entit.
 
-## 16. Diskuze u sportovní akce (US-07-01 až US-07-04)
+## 16. Diskuze u sportovní akce (US-07-01 až US-07-05)
 
-Organizační domluva k jednomu termínu: diskuze akce obsahuje vlákna, vlákno komentáře a komentář odpovědi. Přes API jde diskuzi akce číst, zakládat v ní vlákna, přidávat do nich komentáře a odpovídat na ně. Úpravy a mazání zatím neexistují. Samotná diskuze se zvlášť nezakládá, vzniká spolu s akcí.
+Organizační domluva k jednomu termínu: diskuze akce obsahuje vlákna, vlákno komentáře a komentář odpovědi. Přes API jde diskuzi akce číst, zakládat v ní vlákna, přidávat do nich komentáře, odpovídat na ně a dostávat nové komentáře v reálném čase. Úpravy a mazání zatím neexistují. Samotná diskuze se zvlášť nezakládá, vzniká spolu s akcí.
 
 Některá pravidla jsou **předběžná**, dokud je tým nepotvrdí v KAN-481: přístup jen pro aktivní členy, čtení i psaní u zrušených a dokončených akcí, skrývání neplatných komentářů, neomezená hloubka odpovědí, vznik diskuze spolu s akcí a pravidla názvu vlákna a textu komentáře (viz [README modulu diskuzí](../sportmeet-discussion/README.md)). Přístup přes účast na akci (`GOING`) zatím neexistuje, doplní se s UC-06.
 
-Oba endpointy `GET` vyžadují přihlášení, CSRF token nepotřebují a nic nezapisují. Číst, zakládat vlákna, přidávat komentáře i odpovídat smí jen **aktuální člen skupiny**, všechny role stejně; viditelnost `PUBLIC` přístup nedává. Oprávnění se ověřuje znovu při každém požadavku, takže ztráta členství se projeví hned, i uprostřed stránkování. Na stavu akce nezáleží: u zrušené a dokončené akce lze číst i psát, u neplatné ne.
+Endpointy `GET` vyžadují přihlášení, CSRF token nepotřebují a nic nezapisují. Číst, zakládat vlákna, přidávat komentáře i odpovídat smí jen **aktuální člen skupiny**, všechny role stejně; viditelnost `PUBLIC` přístup nedává. Oprávnění se ověřuje znovu při každém požadavku, takže ztráta členství se projeví hned, i uprostřed stránkování. Na stavu akce nezáleží: u zrušené a dokončené akce lze číst i psát, u neplatné ne.
 
 ### Diskuze a seznam vláken
 
@@ -874,6 +874,59 @@ Komentáře se nenačítají jako celý strom, ale po jedné úrovni. Odpověď 
 - Nové komentáře přidané mezi dvěma stránkami nezpůsobí duplicity ani vynechání starších; uvidí se po novém načtení od začátku (bez `cursor`).
 - Kurzor nenese žádné oprávnění: přístup, vlákno i rodič se ověřují při každém požadavku znovu.
 
+### Živé aktualizace
+
+**GET** `/api/v1/groups/{groupId}/events/{eventId}/discussion/stream` · vyžaduje přihlášení · bez CSRF a bez request body.
+
+Odpověď `200` s `Content-Type: text/event-stream` zůstane otevřená a server do ní posílá nové komentáře a odpovědi ze všech vláken akce (Server-Sent Events). Prohlížeč ji čte přes vestavěný `EventSource`. Když stream skončí nebo vypadne síť, připojí se sám znovu; když server připojení odmítne, vzdá to (viz níže). Otevřít stream smí ten, kdo smí diskuzi číst; akce bez diskuze ho otevře také, jen nic nepřijde. `HEAD` na tuto adresu vrací `405`.
+
+| Událost (`event:`) | Kdy | `data:` |
+|---|---|---|
+| `ready` | server už nové komentáře zachytává | `{}` |
+| `COMMENT_CREATED` | uložil se samostatný komentář | zpráva níže, `comment.parentId` je `null` |
+| `REPLY_CREATED` | uložila se odpověď | zpráva níže, `comment.parentId` je přímý rodič |
+
+```text
+event:ready
+data:{}
+
+event:REPLY_CREATED
+data:{"type":"REPLY_CREATED","context":{"type":"EVENT","eventId":12,"discussionId":5},"comment":{"id":43,"threadId":7,"parentId":41,"content":"U haly","author":{"id":8,"displayName":"Jana"},"createdAt":"2026-12-30T17:09:00Z","replyCount":0}}
+
+:keep-alive
+```
+
+`comment` má stejný tvar i hodnoty jako položka v `GET …/comments`. Řádek `:keep-alive` chodí každých 15 sekund, `EventSource` ho ignoruje.
+
+**Postup na frontendu:**
+
+1. Otevřít stream.
+2. Po **každé** události `ready`, tedy i po opětovném připojení, načíst diskuzi a rozbalené úrovně přes REST. Co se uložilo během výpadku, stream zpětně nepošle.
+3. Příchozí komentář zařadit podle `comment.id`. Známé ID jen přepsat: stejný komentář může přijít streamem, v odpovědi `201` i z REST, a autor dostává i své vlastní. Výsledek REST se s už přijatými komentáři **slučuje**, nenahrazuje je; mohl vzniknout dřív než ony.
+4. U nové odpovědi zvýšit `replyCount` komentáře `parentId` o jedna, ale jen když její ID ještě neznáme. U nerozbalené větve je číslo do dalšího načtení orientační: odpověď uloženou těsně před načtením už server započítal, a zpráva o ní může přijít až potom.
+5. Na trvalý konec streamu reagovat podle bodu „`EventSource` se po odmítnutí sám nepřipojí“.
+6. Při odchodu z diskuze zavolat `close()`.
+
+```js
+const stream = new EventSource(`/api/v1/groups/${groupId}/events/${eventId}/discussion/stream`);
+stream.addEventListener('ready', reloadDiscussion);
+for (const type of ['COMMENT_CREATED', 'REPLY_CREATED']) {
+  stream.addEventListener(type, event => mergeComment(JSON.parse(event.data).comment));
+}
+stream.addEventListener('error', () => {
+  if (stream.readyState === EventSource.CLOSED) {
+    checkDiscussionAndReopen(); // GET …/discussion rozhodne, jestli skončit, nebo to po prodlevě zkusit znovu
+  }
+});
+```
+
+- **Pořadí zpráv není zaručené.** Odpověď může předběhnout svůj komentář a při souběhu může zpráva přijít i před `ready`. Řadí se podle `createdAt` a `id` jako ve výpisu; komentář bez načteného rodiče se neztratí, obsahuje ho další načtení.
+- **Nová vlákna se neposílají.** Neznámé `threadId` znamená, že má frontend znovu načíst seznam vláken.
+- **Stream končí nejpozději po 10 minutách**, dál při odhlášení a obnově hesla (všechny streamy uživatele, i v jiných prohlížečích), při restartu serveru, při přetížení a při ztrátě přístupu. Právo číst se ověřuje před každým komentářem: kdo ho už nemá, komentář nedostane a stream mu skončí. Důvod konce se neposílá.
+- **`EventSource` se po odmítnutí sám nepřipojí.** Znovu to zkouší jen po konci streamu nebo výpadku sítě. Jakákoli odpověď jiná než `200`, tedy i `500` při výpadku databáze nebo `502` od proxy při nasazení, ho ukončí natrvalo: přijde `error`, `readyState` je `CLOSED` a stavový kód se nedozví. Frontend proto zavolá `GET …/discussion`: při `401`, `403` a `404` skončí, při `5xx` nebo chybě sítě po prodlevě otevře nový `EventSource`.
+- Stačí **jeden stream na otevřenou diskuzi**. Přes HTTP/1.1 má prohlížeč jen asi 6 souběžných spojení na server, společných pro všechny karty.
+- Reverzní proxy nesmí odpověď této cesty ukládat do bufferu, jinak by zprávy chodily se zpožděním.
+
 ### Chyby
 
 | Stav | `title` | Kdy | `detail` |
@@ -904,7 +957,7 @@ Komentáře se nenačítají jako celý strom, ale po jedné úrovni. Odpověď 
 | **404** | `Thread not found` | vlákno neexistuje, je neplatné, nebo nepatří do platné diskuze této akce (čtení, přidání komentáře i odpověď) | `Thread not found.` |
 | **404** | `Comment not found` | komentář, jehož odpovědi se čtou (`parentId`) nebo na který se odpovídá (`commentId`), neexistuje, je neplatný, nebo patří jinému vláknu | `Comment not found.` |
 
-Chyby mají formát `ProblemDetail`, texty neobsahují zaslané hodnoty.
+Chyby mají formát `ProblemDetail`, texty neobsahují zaslané hodnoty. Otevření streamu se odmítá stejně jako čtení diskuze, i když požadavek posílá `Accept: text/event-stream`.
 
 **Pořadí kontrol při čtení** (záměrné): přihlášení → tvar parametrů → aktivní účet → skupina a členství → akce → diskuze → vlákno → rodič → obsah. Nečlen proto dostane stejnou odpověď pro existující i neexistující akci. Účet, který přestal být aktivní, obvykle odmítne už bezpečnostní filtr aplikace ještě před kontrolou parametrů; stav i `title` jsou stejné.
 
