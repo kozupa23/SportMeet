@@ -33,6 +33,7 @@
         <module>sportmeet-user</module>
         <module>sportmeet-group</module>
         <module>sportmeet-event</module>
+        <module>sportmeet-discussion</module>
         <module>sportmeet-app</module>
     </modules>
 

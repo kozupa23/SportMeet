@@ -8,6 +8,7 @@ import cz.osu.sportmeet.group.api.access.GroupEventAccessFacade;
 import cz.osu.sportmeet.user.api.lookup.UserLookupFacade;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.Optional;
 
@@ -35,7 +36,8 @@ class EventDetailTest
         GroupEventAccessFacade access = mock(GroupEventAccessFacade.class);
         UserLookupFacade users = mock(UserLookupFacade.class);
         doThrow(new EventGroupAccessDeniedException()).when(access).requireEventReadPermission("reader", 42L);
-        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator(), users);
+        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator(), users,
+                mock(ApplicationEventPublisher.class));
 
         assertThatThrownBy(() -> facade.getEventDetail("reader", 42L, 105L)).isInstanceOf(EventGroupAccessDeniedException.class);
         verifyNoInteractions(repository, users);
@@ -48,7 +50,8 @@ class EventDetailTest
         GroupEventAccessFacade access = mock(GroupEventAccessFacade.class);
         UserLookupFacade users = mock(UserLookupFacade.class);
         when(repository.findByIdAndGroupIdAndValidTrue(105L, 42L)).thenReturn(Optional.empty());
-        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator(), users);
+        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator(), users,
+                mock(ApplicationEventPublisher.class));
 
         assertThatThrownBy(() -> facade.getEventDetail("reader", 42L, 105L)).isInstanceOf(EventNotFoundException.class);
         var order = inOrder(access, repository);

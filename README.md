@@ -92,6 +92,8 @@ Linux/macOS:
 ./mvnw test
 ```
 
+Testy na skutečném PostgreSQL (Testcontainers) potřebují běžící Docker; bez něj se přeskočí a sestavení projde.
+
 Coverage s JaCoCo:
 
 Windows:
@@ -203,7 +205,8 @@ vlastní větev -> commit -> push -> Pull Request -> code review -> merge do mai
 
 Backend tvoří Maven moduly `sportmeet-app` (spustitelná Spring Boot aplikace),
 `sportmeet-user` (uživatelé a jejich historie), `sportmeet-group` (sportovní skupiny a členství),
-`sportmeet-event` (sportovní akce, vytváření a detail) a `sportmeet-common` (sdílené typy).
+`sportmeet-event` (sportovní akce, vytváření a detail), `sportmeet-discussion` (diskuze u akcí: čtení, zakládání vláken, přidávání komentářů a odpovědí)
+a `sportmeet-common` (sdílené typy).
 
 Pro IntelliJ: po otevreni projektu znovu nacist Maven projekty a v pripade potreby opravit Spring Boot run konfiguraci tak, aby odkazovala na `sportmeet-app`.
 

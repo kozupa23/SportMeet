@@ -87,6 +87,9 @@ Migrace se nacházejí v `src/main/resources/db/migration`; migrace závislé na
 | `V6__create_group_history.sql`                                    | Historie změn skupin                                                                      |
 | `V8__create_password_reset.sql`                                   | Tokeny obnovy, revize přihlašovacích údajů a událost `PASSWORD_RESET`                     |
 | `V9__add_membership_to_group_history.sql`                         | ID členství v historii skupin                                                             |
+| `V10__create_event.sql`                                           | Sportovní akce                                                                            |
+| `V11__create_discussion.sql`                                      | Diskuze, vlákna a komentáře                                                               |
+| `V11_1__create_discussion_rules.sql`                              | Nejvýš jedna platná diskuze na akci a na skupinu (jen PostgreSQL; verze pro H2 je prázdná) |
 
 Verze V7 není použitá: migrace ID členství v historii vznikla jako V7, ale do `main` se dostala až po V8, a proto byla
 přečíslována na V9 (Flyway by starší neaplikovanou verzi v databázi, která už má V8, odmítl).
@@ -118,7 +121,9 @@ Testy všech backendových modulů:
 ./mvnw clean verify
 ```
 
-HTTP, persistence a architektonické testy modulu jsou v `src/test`. Testovací konfigurace používá H2; pro ověřování chování specifického pro PostgreSQL je vhodné doplnit samostatné PostgreSQL integrační testy.
+HTTP, persistence a architektonické testy modulu jsou v `src/test`. Testovací konfigurace používá H2.
+
+Chování specifické pro PostgreSQL ověřuje `DiscussionPostgresTest`: spustí kontejner `postgres:17` přes Testcontainers a projde Flyway migrace včetně částečných unikátních indexů, omezení diskuzí, stránkování, souběžné zakládání vláken a přidávání komentářů a odpovědí, zámek na komentáři, na který se odpovídá, a to, že po neúspěšném zápisu nezůstane akce bez diskuze ani komentář. Potřebuje běžící Docker; bez něj se přeskočí (`disabledWithoutDocker`), takže sestavení ho nevyžaduje. Že testy opravdu proběhly, je potřeba zkontrolovat ve výpisu (počet přeskočených).
 
 ## Úplný REST API kontrakt
 

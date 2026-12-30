@@ -14,6 +14,7 @@ tags:
   - name: Users
   - name: Groups
   - name: Events
+  - name: Discussions
 security:
   - sessionCookie: []
 paths:
@@ -456,6 +457,7 @@ paths:
         Time fields are OffsetDateTime values. The start and registration deadline must be strictly
         in the future; deadline must precede start and end must follow start.
         The Location header identifies the new event; the event detail is available through GET.
+        The empty discussion of the event is created in the same transaction.
       parameters:
         - name: groupId
           in: path
@@ -618,6 +620,314 @@ paths:
                 status: 409
                 detail: The group owner cannot be removed.
                 instance: /api/v1/groups/1/members/42
+  /api/v1/groups/{groupId}/events/{eventId}/discussion:
+    get:
+      tags: [Discussions]
+      summary: Get the discussion of an event with a page of its threads, newest first
+      description: |
+        Only a current member of the group (any role) may read; a public group does not grant reading.
+        Cancelled and completed events stay readable. Reading writes nothing and creates no discussion.
+        Every new event gets its discussion when it is created. Only an event without a valid discussion (created
+        before that) returns `discussionId` null and no threads; an empty discussion has a `discussionId` and no
+        threads. Thread titles and names are untrusted plain text.
+        The read rule (active members only), readable cancelled and completed events and hiding of invalid
+        comments are provisional until the team confirms KAN-481.
+        Order of checks: authentication, shape of the parameters, active account, group and membership, event.
+        An account that is no longer active is normally rejected before the parameters are checked.
+      parameters:
+        - $ref: '#/components/parameters/DiscussionGroupId'
+        - $ref: '#/components/parameters/DiscussionEventId'
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: The discussion of the event
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventDiscussionResponse' }
+        '400':
+          description: |
+            Title "Invalid discussion request": an identifier or paging parameter is not a number, `page` is
+            negative or too large (page * size exceeds the int range), or `size` is outside 1-100.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '401': { description: Not authenticated; no response body }
+        '403':
+          description: |
+            The signed-in user's account is no longer ACTIVE (title "User account not active"), or the user is
+            not a member of a public group (title "Operation not allowed").
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '404':
+          description: |
+            The group does not exist, is invalidated, or is private and the user is not its member (title
+            "Group not found"), or the event does not exist, is invalidated or belongs to another group (title
+            "Event not found").
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+  /api/v1/groups/{groupId}/events/{eventId}/discussion/threads:
+    post:
+      tags: [Discussions]
+      summary: Found a thread in the discussion of an event
+      description: |
+        Only a current member of the group (any role) may found a thread; a public group does not grant it.
+        Cancelled and completed events accept threads. Author, creation time, discussion and validity are set by
+        the server. The new thread has no comment. Titles need not be unique, and sending the same request again
+        founds a second thread. These rules (active members only, cancelled and completed events, title rules)
+        are provisional until the team confirms KAN-481; access through the GOING attendance does not exist yet.
+        Order of checks: CSRF (also for an anonymous request), authentication, active account, shape of the
+        request (numeric identifiers; a JSON object body, a `title` that is not an object or array, no unknown
+        property), access (account, group and membership, event), title (also when missing or null), discussion.
+        A non-member therefore gets the same answer whatever title is sent.
+      parameters:
+        - $ref: '#/components/parameters/DiscussionGroupId'
+        - $ref: '#/components/parameters/DiscussionEventId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateThreadRequest' }
+      responses:
+        '201':
+          description: The new thread, with the same values as in the list of threads
+          headers:
+            Location:
+              description: URI identifying the new thread (GET of a single thread is not yet implemented)
+              schema: { type: string, format: uri-reference, example: /api/v1/groups/42/events/12/discussion/threads/7 }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ThreadResponse' }
+        '400':
+          description: |
+            Title "Invalid discussion request". Detail "Identifiers must be numbers.", "Request body is invalid.",
+            "Thread title is required.", "Thread title must not be blank.",
+            "Thread title must not contain control characters." or "Thread title is too long."
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '401': { description: Not authenticated; no response body }
+        '403':
+          description: |
+            Missing or invalid CSRF token (body generated by Spring Security / Spring Boot, not Problem Details),
+            the signed-in user's account is no longer ACTIVE (title "User account not active"), or the user is
+            not a member of a public group (title "Operation not allowed", detail "You are not allowed to
+            contribute to this discussion.").
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '404':
+          description: |
+            Title "Group not found" (the group does not exist, is invalidated, or is private and the user is not
+            its member), "Event not found" (the event does not exist, is invalidated or belongs to another group)
+            or "Discussion not found" (the event has no valid discussion).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+  /api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments:
+    get:
+      tags: [Discussions]
+      summary: List one level of comments of a thread, newest first
+      description: |
+        Without `parentId` returns the root comments of the thread, with `parentId` the direct replies to that
+        comment. `replyCount` counts direct valid replies only. An invalid comment is not offered in the listing,
+        so its branch cannot be reached from there. Only the direct parent (`parentId`) is checked, not all
+        ancestors: a permitted reader who knows the ID of a reply deeper under an invalid comment can still
+        list its replies. Access rules are the same as for the discussion and are checked on every request. Comment
+        content is untrusted plain text returned as stored; render it as text, never as HTML.
+        Order of checks: authentication, shape of the parameters, active account, group and membership, event,
+        discussion, thread, parent comment.
+        An account that is no longer active is normally rejected before the parameters are checked.
+      parameters:
+        - $ref: '#/components/parameters/DiscussionGroupId'
+        - $ref: '#/components/parameters/DiscussionEventId'
+        - name: threadId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+        - name: parentId
+          in: query
+          description: Comment whose direct replies are listed
+          schema: { type: integer, format: int64 }
+        - name: cursor
+          in: query
+          description: |
+            Opaque `nextCursor` of the previous response, sent with the same `threadId` and `parentId`.
+            Omitted or empty starts with the newest comments.
+          schema: { type: string }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: One page of comments
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommentPageResponse' }
+        '400':
+          description: |
+            Title "Invalid discussion request": an identifier or `size` is not a number, `size` is outside
+            1-100, or `cursor` is invalid.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '401': { description: Not authenticated; no response body }
+        '403':
+          description: |
+            The signed-in user's account is no longer ACTIVE (title "User account not active"), or the user is
+            not a member of a public group (title "Operation not allowed").
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '404':
+          description: |
+            Title "Group not found" or "Event not found" as for the discussion, "Thread not found" (the thread
+            does not exist, is invalidated or is not in the valid discussion of this event), or "Comment not
+            found" (`parentId` does not exist, is invalidated or belongs to another thread).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+    post:
+      tags: [Discussions]
+      summary: Add a top-level comment to a thread
+      description: |
+        Creates a comment that does not reply to any other one (`parentId` is null). Replies have their own
+        operation; a `parentId` in the body is rejected like any other unknown property, so that an intended reply
+        is never stored as a top-level comment. Only a current member of the group (any role) may comment; a public
+        group does not grant it. Cancelled and completed events accept comments. Author, creation time and
+        validity are set by the server. Sending the same request again adds a second comment.
+        The content is plain text: HTML is stored as sent and must be rendered as text. These rules (active
+        members only, cancelled and completed events, content rules) are provisional until the team confirms
+        KAN-481; access through the GOING attendance does not exist yet.
+        Order of checks: CSRF (also for an anonymous request), authentication, active account, shape of the
+        request (numeric identifiers; a JSON object body, a `content` that is not an object or array, no unknown
+        property), access (account, group and membership, event), content (also when missing or null), thread.
+        A non-member therefore gets the same answer whatever content or thread is sent.
+      parameters:
+        - $ref: '#/components/parameters/DiscussionGroupId'
+        - $ref: '#/components/parameters/DiscussionEventId'
+        - name: threadId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateCommentRequest' }
+      responses:
+        '201':
+          description: |
+            The new comment, with the same values as in the list of comments. There is no Location header, because
+            a single comment cannot be requested.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommentResponse' }
+        '400':
+          description: |
+            Title "Invalid discussion request". Detail "Identifiers must be numbers.", "Request body is invalid.",
+            "Comment content is required.", "Comment content must not be blank.",
+            "Comment content must not contain control characters." or "Comment content is too long."
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '401': { description: Not authenticated; no response body }
+        '403':
+          description: |
+            Missing or invalid CSRF token (body generated by Spring Security / Spring Boot, not Problem Details),
+            the signed-in user's account is no longer ACTIVE (title "User account not active"), or the user is
+            not a member of a public group (title "Operation not allowed", detail "You are not allowed to
+            contribute to this discussion.").
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '404':
+          description: |
+            Title "Group not found" (the group does not exist, is invalidated, or is private and the user is not
+            its member), "Event not found" (the event does not exist, is invalidated or belongs to another group)
+            or "Thread not found" (the thread does not exist, is invalidated or is not in the valid discussion of
+            this event).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+  /api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments/{commentId}/replies:
+    post:
+      tags: [Discussions]
+      summary: Reply to a comment
+      description: |
+        Creates a reply to the comment `commentId`, which may itself be a reply. The depth is not limited and the
+        new reply always refers to exactly this comment. The comment is given only by the URL; a `parentId` in the
+        body is rejected like any other unknown property. Permissions, content rules and the server-set values are
+        the same as for adding a top-level comment. Sending the same request again adds a second reply.
+        The comment must be valid when the reply is stored: a comment invalidated in the meantime gives 404 and
+        nothing is written. Only this comment is checked, not all its ancestors: a valid reply under an invalid
+        comment can still be replied to, although the listing does not offer that branch. The permission rules,
+        cancelled and completed events, the unlimited depth and the content rules are provisional until the team
+        confirms KAN-481; access through the GOING attendance does not exist yet.
+        Order of checks: CSRF (also for an anonymous request), authentication, active account, shape of the
+        request (numeric identifiers; a JSON object body, a `content` that is not an object or array, no unknown
+        property), access (account, group and membership, event), content (also when missing or null), thread,
+        comment being replied to. A non-member therefore gets the same answer whatever content, thread or comment
+        is sent.
+      parameters:
+        - $ref: '#/components/parameters/DiscussionGroupId'
+        - $ref: '#/components/parameters/DiscussionEventId'
+        - name: threadId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+        - name: commentId
+          in: path
+          required: true
+          description: Comment being replied to
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateCommentRequest' }
+      responses:
+        '201':
+          description: |
+            The new reply, with the same values as in the list of replies; `parentId` equals `commentId`. There is
+            no Location header, because a single comment cannot be requested.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommentResponse' }
+        '400':
+          description: |
+            Title "Invalid discussion request". Detail "Identifiers must be numbers.", "Request body is invalid.",
+            "Comment content is required.", "Comment content must not be blank.",
+            "Comment content must not contain control characters." or "Comment content is too long."
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '401': { description: Not authenticated; no response body }
+        '403':
+          description: |
+            Missing or invalid CSRF token (body generated by Spring Security / Spring Boot, not Problem Details),
+            the signed-in user's account is no longer ACTIVE (title "User account not active"), or the user is
+            not a member of a public group (title "Operation not allowed", detail "You are not allowed to
+            contribute to this discussion.").
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '404':
+          description: |
+            Title "Group not found", "Event not found" or "Thread not found" as for adding a top-level comment, or
+            "Comment not found" (`commentId` does not exist, is invalidated or belongs to another thread).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
 components:
   securitySchemes:
     sessionCookie:
@@ -631,6 +941,16 @@ components:
       required: true
       description: Default header name; use the actual `headerName` supplied by GET /api/v1/auth/csrf.
       schema: { type: string }
+    DiscussionGroupId:
+      name: groupId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    DiscussionEventId:
+      name: eventId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
   responses:
     BadRequest:
       description: Invalid request or validation error
@@ -941,3 +1261,81 @@ components:
           description: |
             Current members ordered by role, then display name (Czech collation), then user ID;
             null when the signed-in user is not a member
+    AuthorResponse:
+      type: object
+      description: Author of a thread or comment; contains neither the login nor the e-mail.
+      required: [id, displayName]
+      properties:
+        id: { type: integer, format: int64 }
+        displayName: { type: string }
+    CreateThreadRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 150
+          description: |
+            Surrounding whitespace is stripped; the result must contain a visible character and no control
+            characters. The length is counted in UTF-16 code units, so most emoji count as two characters.
+    CreateCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: |
+            Surrounding whitespace is stripped; the result must contain a visible character. Line breaks and tabs
+            are kept, other control characters are rejected. The length is counted in UTF-16 code units, so most
+            emoji count as two characters.
+    ThreadResponse:
+      type: object
+      required: [id, title, author, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        title: { type: string, maxLength: 150 }
+        author: { $ref: '#/components/schemas/AuthorResponse' }
+        createdAt: { type: string, format: date-time, description: UTC }
+    ThreadPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/ThreadResponse' }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1 }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
+    EventDiscussionResponse:
+      type: object
+      required: [eventId, eventTitle, discussionId, threads]
+      properties:
+        eventId: { type: integer, format: int64 }
+        eventTitle: { type: string }
+        discussionId: { type: integer, format: int64, nullable: true, description: Null only when the event has no valid discussion }
+        threads: { $ref: '#/components/schemas/ThreadPage' }
+    CommentResponse:
+      type: object
+      required: [id, threadId, parentId, content, author, createdAt, replyCount]
+      properties:
+        id: { type: integer, format: int64 }
+        threadId: { type: integer, format: int64 }
+        parentId: { type: integer, format: int64, nullable: true, description: Null for a root comment }
+        content: { type: string, maxLength: 2000, description: Untrusted plain text returned as stored }
+        author: { $ref: '#/components/schemas/AuthorResponse' }
+        createdAt: { type: string, format: date-time, description: UTC }
+        replyCount: { type: integer, format: int64, minimum: 0, description: Number of direct valid replies }
+    CommentPageResponse:
+      type: object
+      required: [content, nextCursor]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/CommentResponse' }
+        nextCursor: { type: string, nullable: true, description: Null when there are no older comments }

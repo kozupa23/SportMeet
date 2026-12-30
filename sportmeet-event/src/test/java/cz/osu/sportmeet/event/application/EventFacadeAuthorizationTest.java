@@ -8,6 +8,7 @@ import cz.osu.sportmeet.group.api.access.GroupEventAccessFacade;
 import cz.osu.sportmeet.user.api.lookup.UserLookupFacade;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -34,12 +35,15 @@ class EventFacadeAuthorizationTest
         when(access.requireEventCreationPermission("member", 42L))
                 .thenThrow(new EventGroupAccessDeniedException());
         OffsetDateTime start = OffsetDateTime.now(ZoneOffset.UTC).plusDays(2);
-        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator(), mock(UserLookupFacade.class));
+        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+        EventFacade facade = new EventFacadeImpl(repository, access, new EventValidator(),
+                mock(UserLookupFacade.class), events);
         CreateEventInput input = new CreateEventInput("Florbal", null, "Hall", start,
                 start.plusHours(1), start.minusDays(1), null);
 
         assertThatThrownBy(() -> facade.createEvent("member", 42L, input))
                 .isInstanceOf(EventGroupAccessDeniedException.class);
         verifyNoInteractions(repository);
+        verifyNoInteractions(events);
     }
 }

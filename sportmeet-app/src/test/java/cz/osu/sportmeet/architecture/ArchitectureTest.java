@@ -48,6 +48,22 @@ class ArchitectureTest
     }
 
     @Test
+    void otherModulesMustNotAccessDiscussionInternals()
+    {
+        noClasses()
+                .that()
+                .resideOutsideOfPackage("cz.osu.sportmeet.discussion..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage(
+                        "cz.osu.sportmeet.discussion.application..",
+                        "cz.osu.sportmeet.discussion.domain..",
+                        "cz.osu.sportmeet.discussion.persistence.."
+                )
+                .check(CLASSES);
+    }
+
+    @Test
     void otherModulesMustNotAccessGroupInternals()
     {
         noClasses()
