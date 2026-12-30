@@ -11,6 +11,7 @@ import cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedE
 import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException;
+import cz.osu.sportmeet.discussion.application.realtime.CommentCreated;
 import cz.osu.sportmeet.discussion.persistence.entity.Discussion;
 import cz.osu.sportmeet.discussion.persistence.entity.DiscussionComment;
 import cz.osu.sportmeet.discussion.persistence.entity.DiscussionThread;
@@ -23,11 +24,14 @@ import cz.osu.sportmeet.user.api.lookup.UserLookupFacade;
 import cz.osu.sportmeet.user.api.lookup.UserSummary;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -50,8 +54,8 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests the discussion use cases: reading the discussion of an event and its comments, founding a thread and
- * adding a comment.
+ * Tests the discussion use cases: reading the discussion of an event and its comments, founding a thread, adding
+ * a comment or a reply and announcing them.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -70,7 +74,19 @@ class DiscussionFacadeImplTest
     private final DiscussionThreadRepository threads = mock(DiscussionThreadRepository.class);
     private final DiscussionCommentRepository comments = mock(DiscussionCommentRepository.class);
     private final UserLookupFacade users = mock(UserLookupFacade.class);
-    private final DiscussionFacade facade = new DiscussionFacadeImpl(access, discussions, threads, comments, users);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    private final DiscussionFacade facade =
+            new DiscussionFacadeImpl(access, discussions, threads, comments, users, events);
+
+    /**
+     * Only a stored comment or reply is announced. A test that expects an announcement verifies it itself, so here
+     * nothing may be left: neither for reading and refused writes, nor a second one for the same comment.
+     */
+    @AfterEach
+    void nothingElseIsAnnounced()
+    {
+        verifyNoMoreInteractions(events);
+    }
 
     @Test
     void deniedAccessReadsNoDiscussionData()
@@ -344,6 +360,7 @@ class DiscussionFacadeImplTest
         // The database keeps microseconds; a finer time would differ from the one returned by the list.
         assertThat(createdAt.getNano() % 1000).isZero();
         verify(threads, never()).save(any());
+        verify(events).publishEvent(new CommentCreated(EVENT_ID, 5L, result));
     }
 
     @Test
@@ -417,6 +434,21 @@ class DiscussionFacadeImplTest
         assertThat(result).isEqualTo(new CommentView(42L, THREAD_ID, 41L, "Here", new UserSummary(8L, "Petr"),
                 createdAt, 0));
         assertThat(createdAt.getNano() % 1000).isZero();
+        verify(events).publishEvent(new CommentCreated(EVENT_ID, 5L, result));
+    }
+
+    @Test
+    void commentThatCannotBeStoredIsNotAnnounced()
+    {
+        allowWriteAccess();
+        allowDiscussion();
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 5L))
+                .thenReturn(Optional.of(mock(DiscussionThread.class)));
+        DataIntegrityViolationException failure = new DataIntegrityViolationException("Simulated failure");
+        when(comments.save(any())).thenThrow(failure);
+
+        assertThatThrownBy(() -> facade.createComment(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, "Where?"))
+                .isSameAs(failure);
     }
 
     @Test

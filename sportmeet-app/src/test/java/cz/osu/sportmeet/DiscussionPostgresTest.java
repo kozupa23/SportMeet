@@ -12,6 +12,7 @@ import cz.osu.sportmeet.group.persistence.entity.Group;
 import cz.osu.sportmeet.group.persistence.repository.GroupRepository;
 import cz.osu.sportmeet.support.DiscussionTestData;
 import cz.osu.sportmeet.support.HttpTestSupport;
+import cz.osu.sportmeet.support.SseTestClient;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +36,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -71,6 +73,7 @@ class DiscussionPostgresTest
 {
     private static final OffsetDateTime CREATED_AT = OffsetDateTime.parse("2026-12-20T18:00:00.123456Z");
     private static final int THREADS = 8;
+    private static final Duration DELIVERY = Duration.ofSeconds(10);
 
     @Container
     @ServiceConnection
@@ -375,6 +378,105 @@ class DiscussionPostgresTest
     }
 
     /**
+     * The message carries the same comment as the list, including the microseconds that PostgreSQL keeps. Whoever
+     * loses the membership receives nothing more.
+     */
+    @Test
+    @Timeout(60)
+    void storedCommentsAreDeliveredToMembersOnly() throws Exception
+    {
+        long threadId = data.thread(data.eventDiscussion(eventId, authorId), authorId, "Thread", CREATED_AT);
+        String login = authorLogin();
+        HttpTestSupport http = new HttpTestSupport(port, mapper);
+        try (HttpClient member = HttpTestSupport.newClient())
+        {
+            long memberId = registerMember(http, member);
+            try (SseTestClient stream = SseTestClient.open(member, port, discussionPath() + "/stream", mapper))
+            {
+                discussionFacade.createComment(login, groupId, eventId, threadId, "For members");
+
+                assertThat(stream.next(DELIVERY).data().get("comment")).isEqualTo(
+                        ok(http, member, discussionPath() + "/threads/" + threadId + "/comments")
+                                .get("content").get(0));
+
+                data.endMembership(groupId, memberId);
+                discussionFacade.createComment(login, groupId, eventId, threadId, "No longer for the reader");
+
+                assertThat(stream.awaitEnd(DELIVERY)).isEmpty();
+            }
+        }
+    }
+
+    /**
+     * Parallel comments and replies of two authors in two threads arrive once each and with their own place and
+     * author.
+     */
+    @Test
+    @Timeout(60)
+    void concurrentCommentsAreEachDeliveredOnce() throws Exception
+    {
+        long discussionId = data.eventDiscussion(eventId, authorId);
+        List<Long> threadIds = List.of(data.thread(discussionId, authorId, "First", CREATED_AT),
+                data.thread(discussionId, authorId, "Second", CREATED_AT));
+        List<Long> parentIds = threadIds.stream()
+                .map(threadId -> data.comment(threadId, null, authorId, "Parent", CREATED_AT)).toList();
+        HttpTestSupport http = new HttpTestSupport(port, mapper);
+        try (HttpClient member = HttpTestSupport.newClient())
+        {
+            long memberId = registerMember(http, member);
+            List<String> logins = List.of(authorLogin(), login(memberId));
+            try (SseTestClient stream = SseTestClient.open(member, port, discussionPath() + "/stream", mapper))
+            {
+                CountDownLatch start = new CountDownLatch(1);
+                List<Future<CommentView>> attempts = new ArrayList<>();
+                try (ExecutorService executor = Executors.newFixedThreadPool(THREADS))
+                {
+                    for (int i = 0; i < THREADS; i++)
+                    {
+                        String login = logins.get(i % 2);
+                        int place = i / 2 % 2;
+                        boolean reply = i >= THREADS / 2;
+                        attempts.add(executor.submit(() ->
+                        {
+                            start.await();
+
+                            return reply
+                                    ? discussionFacade.createReply(login, groupId, eventId, threadIds.get(place),
+                                            parentIds.get(place), "Same text")
+                                    : discussionFacade.createComment(login, groupId, eventId, threadIds.get(place),
+                                            "Same text");
+                        }));
+                    }
+                    start.countDown();
+                }
+                List<Long> created = new ArrayList<>();
+                for (Future<CommentView> attempt : attempts)
+                {
+                    created.add(attempt.get().id());
+                }
+
+                List<Long> delivered = new ArrayList<>();
+                for (int i = 0; i < THREADS; i++)
+                {
+                    JsonNode comment = stream.next(DELIVERY).data().get("comment");
+                    long id = comment.get("id").asLong();
+                    delivered.add(id);
+                    assertThat(commentRow(id)).containsEntry("thread_id", comment.get("threadId").asLong())
+                            .containsEntry("parent_id", comment.get("parentId").isNull()
+                                    ? null : comment.get("parentId").asLong())
+                            .containsEntry("author_id", comment.get("author").get("id").asLong());
+                }
+                assertThat(delivered).containsExactlyInAnyOrderElementsOf(created).doesNotHaveDuplicates();
+
+                // Anything delivered twice would arrive before the end of the stream.
+                data.endMembership(groupId, memberId);
+                discussionFacade.createComment(logins.getFirst(), groupId, eventId, threadIds.getFirst(), "Last");
+                assertThat(stream.awaitEnd(DELIVERY)).isEmpty();
+            }
+        }
+    }
+
+    /**
      * A reply waits for a running invalidation of its parent and is then refused. Without the lock it would read
      * the still valid parent and be stored, because the foreign key does not look at the validity.
      */
@@ -554,8 +656,28 @@ class DiscussionPostgresTest
 
     private String authorLogin()
     {
+        return login(authorId);
+    }
+
+    private String login(long userId)
+    {
         return Objects.requireNonNull(jdbcTemplate.queryForObject(
-                "SELECT LOGIN FROM T_USER WHERE ID = ?", String.class, authorId));
+                "SELECT LOGIN FROM T_USER WHERE ID = ?", String.class, userId));
+    }
+
+    private long registerMember(HttpTestSupport http, HttpClient client) throws Exception
+    {
+        String login = HttpTestSupport.uniqueLogin("member");
+        http.registerAndLogin(client, login);
+        long memberId = data.userId(login);
+        data.addMembership(groupId, memberId, "MEMBER");
+
+        return memberId;
+    }
+
+    private String discussionPath()
+    {
+        return "/api/v1/groups/" + groupId + "/events/" + eventId + "/discussion";
     }
 
     private @Nullable Long groupVersion()

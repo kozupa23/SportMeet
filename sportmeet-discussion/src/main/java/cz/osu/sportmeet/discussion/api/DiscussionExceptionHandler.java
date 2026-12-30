@@ -6,6 +6,7 @@ import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFou
 import cz.osu.sportmeet.discussion.application.exception.DiscussionEventNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionGroupNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionNotFoundException;
+import cz.osu.sportmeet.discussion.application.exception.DiscussionSignedOutException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionUserInactiveException;
 import org.jspecify.annotations.NullMarked;
@@ -25,7 +26,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * @since 0.1.0
  */
 @NullMarked
-@RestControllerAdvice(assignableTypes = EventDiscussionController.class)
+@RestControllerAdvice(assignableTypes = {EventDiscussionController.class, EventDiscussionStreamController.class})
 public final class DiscussionExceptionHandler
 {
     private static final String INVALID_REQUEST = "Invalid discussion request";
@@ -40,6 +41,20 @@ public final class DiscussionExceptionHandler
     public ResponseEntity<ProblemDetail> inactiveUser(DiscussionUserInactiveException exception)
     {
         return problem(HttpStatus.FORBIDDEN, "User account not active", exception.getMessage());
+    }
+
+    /**
+     * Rejects a user who signed out while the request was running, in the same way as a request without a session.
+     *
+     * @param exception ended sign-in
+     * @return HTTP 401 response without a body
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    @ExceptionHandler(DiscussionSignedOutException.class)
+    public ResponseEntity<Void> signedOut(DiscussionSignedOutException exception)
+    {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
     }
 
     /**
