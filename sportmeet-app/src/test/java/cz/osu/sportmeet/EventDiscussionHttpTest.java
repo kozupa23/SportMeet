@@ -259,7 +259,7 @@ class EventDiscussionHttpTest
             long otherEventId = data.event(groupId, ownerId, "Match");
             long threadId = data.thread(data.eventDiscussion(eventId, ownerId), ownerId, "Wanted", CREATED);
             data.thread(data.eventDiscussion(otherEventId, ownerId), ownerId, "Other event", CREATED);
-            data.thread(data.groupDiscussion(groupId, ownerId), ownerId, "Group", CREATED);
+            data.thread(data.discussionOfGroup(groupId), ownerId, "Group", CREATED);
 
             assertThat(threadIds(ok(owner, path(groupId, eventId)))).containsExactly(threadId);
         }

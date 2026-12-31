@@ -7,6 +7,8 @@ import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException;
 import cz.osu.sportmeet.event.application.EventFacade;
 import cz.osu.sportmeet.event.application.dto.CreateEventInput;
+import cz.osu.sportmeet.group.application.GroupFacade;
+import cz.osu.sportmeet.group.application.dto.CreateGroupInput;
 import cz.osu.sportmeet.group.domain.GroupVisibility;
 import cz.osu.sportmeet.group.persistence.entity.Group;
 import cz.osu.sportmeet.group.persistence.repository.GroupRepository;
@@ -96,6 +98,9 @@ class DiscussionPostgresTest
 
     @Autowired
     private EventFacade eventFacade;
+
+    @Autowired
+    private GroupFacade groupFacade;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -275,6 +280,48 @@ class DiscussionPostgresTest
                 "SELECT COUNT(*) FROM T_DISCUSSION_THREAD WHERE DISCUSSION_ID = ?", Integer.class, discussionId))
                 .isEqualTo(THREADS);
         assertThat(groupVersion()).isEqualTo(versionBefore);
+    }
+
+    /**
+     * Parallel attempts in the discussion of one group all succeed, each with its own thread, and the group row
+     * keeps its version.
+     */
+    @Test
+    void concurrentThreadsOfAGroupAreAllCreated() throws Exception
+    {
+        String login = authorLogin();
+        long createdGroupId = groupFacade.createGroup(login, new CreateGroupInput("Volejbal", null, null)).id();
+        String versionOfGroup = "SELECT VERSION FROM T_GROUP WHERE ID = ?";
+        Long versionBefore = jdbcTemplate.queryForObject(versionOfGroup, Long.class, createdGroupId);
+
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<ThreadSummary>> attempts = new ArrayList<>();
+        // Closing the executor waits until every attempt has finished.
+        try (ExecutorService executor = Executors.newFixedThreadPool(THREADS))
+        {
+            for (int i = 0; i < THREADS; i++)
+            {
+                attempts.add(executor.submit(() ->
+                {
+                    start.await();
+
+                    return discussionFacade.createGroupThread(login, createdGroupId, "Vybavení");
+                }));
+            }
+            start.countDown();
+        }
+
+        List<Long> threadIds = new ArrayList<>();
+        for (Future<ThreadSummary> attempt : attempts)
+        {
+            // Fails the test with the cause when the attempt threw.
+            threadIds.add(attempt.get().id());
+        }
+
+        assertThat(threadIds).hasSize(THREADS).doesNotHaveDuplicates();
+        assertThat(jdbcTemplate.queryForList("SELECT ID FROM T_DISCUSSION_THREAD WHERE DISCUSSION_ID = ?",
+                Long.class, data.discussionOfGroup(createdGroupId))).containsExactlyInAnyOrderElementsOf(threadIds);
+        assertThat(jdbcTemplate.queryForObject(versionOfGroup, Long.class, createdGroupId)).isEqualTo(versionBefore);
     }
 
     /**
@@ -619,6 +666,52 @@ class DiscussionPostgresTest
         finally
         {
             jdbcTemplate.execute("ALTER TABLE T_DISCUSSION DROP CONSTRAINT CK_TEST_NO_EVENT_DISCUSSION");
+        }
+    }
+
+    /**
+     * A group created by the application gets one valid discussion and the database refuses a second one.
+     */
+    @Test
+    void groupCreatedByTheApplicationHasOneDiscussion()
+    {
+        long createdGroupId =
+                groupFacade.createGroup(authorLogin(), new CreateGroupInput("Volejbal", null, null)).id();
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM T_DISCUSSION WHERE GROUP_ID = ? AND EVENT_ID IS NULL AND VALID = TRUE",
+                Integer.class, createdGroupId)).isEqualTo(1);
+        assertThatThrownBy(() -> data.groupDiscussion(createdGroupId, authorId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uq_t_discussion_group");
+    }
+
+    /**
+     * A real constraint violation while the discussion is inserted rolls the group and its owner back as well.
+     */
+    @Test
+    void failedDiscussionInsertRollsBackTheGroup()
+    {
+        String login = authorLogin();
+        String name = "Rollback " + UUID.randomUUID();
+        String membershipsOfAuthor = "SELECT COUNT(*) FROM T_GROUP_MEMBERSHIP WHERE USER_ID = ?";
+        Integer membershipsBefore = jdbcTemplate.queryForObject(membershipsOfAuthor, Integer.class, authorId);
+        // NOT VALID skips the existing rows, so only new group discussions are refused.
+        jdbcTemplate.execute("ALTER TABLE T_DISCUSSION "
+                + "ADD CONSTRAINT CK_TEST_NO_GROUP_DISCUSSION CHECK (GROUP_ID IS NULL) NOT VALID");
+        try
+        {
+            assertThatThrownBy(() -> groupFacade.createGroup(login, new CreateGroupInput(name, null, null)))
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .hasMessageContaining("ck_test_no_group_discussion");
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM T_GROUP WHERE NAME = ?", Integer.class, name)).isZero();
+            assertThat(jdbcTemplate.queryForObject(membershipsOfAuthor, Integer.class, authorId))
+                    .isEqualTo(membershipsBefore);
+        }
+        finally
+        {
+            jdbcTemplate.execute("ALTER TABLE T_DISCUSSION DROP CONSTRAINT CK_TEST_NO_GROUP_DISCUSSION");
         }
     }
 

@@ -46,7 +46,8 @@ import java.util.stream.Collectors;
 
 /**
  * Implements discussion use cases provided by {@link DiscussionFacade}.
- * Every use case checks access through {@link EventDiscussionAccess} before reading or writing any discussion data.
+ * Every use case checks access through {@link EventDiscussionAccess} or {@link GroupDiscussionAccess} before reading
+ * or writing any discussion data.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -61,6 +62,7 @@ public class DiscussionFacadeImpl implements DiscussionFacade
     private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("dataInfo.created"), Sort.Order.desc("id"));
 
     private final EventDiscussionAccess eventDiscussionAccess;
+    private final GroupDiscussionAccess groupDiscussionAccess;
     private final DiscussionRepository discussionRepository;
     private final DiscussionThreadRepository threadRepository;
     private final DiscussionCommentRepository commentRepository;
@@ -71,6 +73,7 @@ public class DiscussionFacadeImpl implements DiscussionFacade
      * Creates the facade.
      *
      * @param eventDiscussionAccess access policy of event discussions
+     * @param groupDiscussionAccess access policy of group discussions
      * @param discussionRepository  discussion persistence
      * @param threadRepository      thread persistence
      * @param commentRepository     comment persistence
@@ -78,6 +81,7 @@ public class DiscussionFacadeImpl implements DiscussionFacade
      * @param events                publisher of stored comments for the open discussions
      */
     public DiscussionFacadeImpl(EventDiscussionAccess eventDiscussionAccess,
+                                GroupDiscussionAccess groupDiscussionAccess,
                                 DiscussionRepository discussionRepository,
                                 DiscussionThreadRepository threadRepository,
                                 DiscussionCommentRepository commentRepository,
@@ -86,6 +90,8 @@ public class DiscussionFacadeImpl implements DiscussionFacade
     {
         this.eventDiscussionAccess =
                 Preconditions.checkNotNull(eventDiscussionAccess, "eventDiscussionAccess must not be null");
+        this.groupDiscussionAccess =
+                Preconditions.checkNotNull(groupDiscussionAccess, "groupDiscussionAccess must not be null");
         this.discussionRepository =
                 Preconditions.checkNotNull(discussionRepository, "discussionRepository must not be null");
         this.threadRepository = Preconditions.checkNotNull(threadRepository, "threadRepository must not be null");
@@ -112,7 +118,7 @@ public class DiscussionFacadeImpl implements DiscussionFacade
         InvalidInputException.check(page <= Integer.MAX_VALUE / size, "Page is too large.");
 
         EventSummary event = eventDiscussionAccess.requireReadAccess(login, groupId, eventId);
-        Optional<Discussion> discussion = findDiscussion(event.id());
+        Optional<Discussion> discussion = findEventDiscussion(event.id());
         if (discussion.isEmpty())
         {
             return new EventDiscussion(event.id(), event.title(), null,
@@ -201,14 +207,31 @@ public class DiscussionFacadeImpl implements DiscussionFacade
         // Access comes first, so that a non-member gets the same answer whatever title they send.
         EventWriteAccess access = eventDiscussionAccess.requireWriteAccess(login, groupId, eventId);
         String normalizedTitle = ThreadTitle.normalize(title);
-        Long discussionId = findDiscussion(access.event().id())
+        Long discussionId = findEventDiscussion(access.event().id())
                 .map(Discussion::getId)
                 .orElseThrow(DiscussionNotFoundException::new);
 
-        DiscussionThread thread = threadRepository.save(
-                DiscussionThread.create(discussionId, access.userId(), normalizedTitle, now()));
+        return storeThread(discussionId, access.userId(), normalizedTitle);
+    }
 
-        return summary(thread, authors(List.of(access.userId())));
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public ThreadSummary createGroupThread(String login, Long groupId, @Nullable String title)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
+
+        // Access comes first, so that a non-member gets the same answer whatever title they send.
+        Long authorId = groupDiscussionAccess.requireWriteAccess(login, groupId);
+        String normalizedTitle = ThreadTitle.normalize(title);
+        Long discussionId = findGroupDiscussion(groupId)
+                .map(Discussion::getId)
+                .orElseThrow(DiscussionNotFoundException::new);
+
+        return storeThread(discussionId, authorId, normalizedTitle);
     }
 
     /**
@@ -272,6 +295,17 @@ public class DiscussionFacadeImpl implements DiscussionFacade
     }
 
     /**
+     * Stores a new thread. The caller has already checked the right of the author to contribute to the discussion.
+     */
+    private ThreadSummary storeThread(Long discussionId, Long authorId, String title)
+    {
+        DiscussionThread thread =
+                threadRepository.save(DiscussionThread.create(discussionId, authorId, title, now()));
+
+        return summary(thread, authors(List.of(authorId)));
+    }
+
+    /**
      * Requires a valid thread of the discussion of the event. The thread is always looked up within that discussion,
      * so an identifier from elsewhere gives no access to foreign content.
      *
@@ -279,7 +313,7 @@ public class DiscussionFacadeImpl implements DiscussionFacade
      */
     private Long requireThread(Long eventId, Long threadId)
     {
-        Long discussionId = findDiscussion(eventId)
+        Long discussionId = findEventDiscussion(eventId)
                 .map(Discussion::getId)
                 .orElseThrow(DiscussionThreadNotFoundException::new);
         threadRepository.findByIdAndDiscussionIdAndValidTrue(threadId, discussionId)
@@ -299,16 +333,25 @@ public class DiscussionFacadeImpl implements DiscussionFacade
         return comment;
     }
 
-    /**
-     * Finds the single valid discussion of an event. Several of them are inconsistent data: none is chosen.
-     */
-    private Optional<Discussion> findDiscussion(Long eventId)
+    private Optional<Discussion> findEventDiscussion(Long eventId)
     {
-        List<Discussion> discussions = discussionRepository.findByEventIdAndGroupIdIsNullAndValidTrue(eventId);
+        return single(discussionRepository.findByEventIdAndGroupIdIsNullAndValidTrue(eventId), "Event", eventId);
+    }
+
+    private Optional<Discussion> findGroupDiscussion(Long groupId)
+    {
+        return single(discussionRepository.findByGroupIdAndEventIdIsNullAndValidTrue(groupId), "Group", groupId);
+    }
+
+    /**
+     * Returns the only valid discussion of its owner. Several of them are inconsistent data: none is chosen.
+     */
+    private static Optional<Discussion> single(List<Discussion> discussions, String owner, Long ownerId)
+    {
         if (discussions.size() > 1)
         {
-            log.error("Event {} has more than one valid discussion.", eventId);
-            throw new IllegalStateException("Event " + eventId + " has more than one valid discussion");
+            log.error("{} {} has more than one valid discussion.", owner, ownerId);
+            throw new IllegalStateException(owner + " " + ownerId + " has more than one valid discussion");
         }
 
         return discussions.stream().findFirst();

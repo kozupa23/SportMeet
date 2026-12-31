@@ -26,7 +26,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * @since 0.1.0
  */
 @NullMarked
-@RestControllerAdvice(assignableTypes = {EventDiscussionController.class, EventDiscussionStreamController.class})
+@RestControllerAdvice(assignableTypes = {EventDiscussionController.class, EventDiscussionStreamController.class,
+        GroupDiscussionController.class})
 public final class DiscussionExceptionHandler
 {
     private static final String INVALID_REQUEST = "Invalid discussion request";
@@ -94,7 +95,7 @@ public final class DiscussionExceptionHandler
     }
 
     /**
-     * Reports an event without a valid discussion, into which nothing can be written.
+     * Reports an event or a group without a valid discussion, into which nothing can be written.
      *
      * @param exception discussion lookup failure
      * @return HTTP 404 Problem Details response

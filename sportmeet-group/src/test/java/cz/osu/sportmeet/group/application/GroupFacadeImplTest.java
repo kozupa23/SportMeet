@@ -3,6 +3,7 @@ package cz.osu.sportmeet.group.application;
 import cz.osu.sportmeet.common.application.InvalidInputException;
 import cz.osu.sportmeet.common.application.PageResult;
 import cz.osu.sportmeet.common.persistence.DataInfoObjectType;
+import cz.osu.sportmeet.group.api.lifecycle.GroupCreated;
 import cz.osu.sportmeet.group.application.dto.AddMemberInput;
 import cz.osu.sportmeet.group.application.dto.CreateGroupInput;
 import cz.osu.sportmeet.group.application.dto.CreatedGroup;
@@ -32,10 +33,12 @@ import cz.osu.sportmeet.group.persistence.repository.MembershipRepository;
 import cz.osu.sportmeet.user.api.lookup.UserLookupFacade;
 import cz.osu.sportmeet.user.api.lookup.UserSummary;
 import org.jspecify.annotations.NullMarked;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -62,6 +65,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -82,8 +86,9 @@ class GroupFacadeImplTest
     private final GroupRepository groups = mock(GroupRepository.class);
     private final MembershipRepository memberships = mock(MembershipRepository.class);
     private final UserLookupFacade userLookup = mock(UserLookupFacade.class);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final GroupFacadeImpl facade = new GroupFacadeImpl(groups, memberships, new GroupValidator(),
-            new GroupAccess(userLookup, memberships), userLookup);
+            new GroupAccess(userLookup, memberships), userLookup, events);
 
     @BeforeEach
     void setUp()
@@ -100,6 +105,16 @@ class GroupFacadeImplTest
         when(memberships.save(any(Membership.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
+    /**
+     * Only a founded group is announced. A test that founds one verifies it itself, so here nothing may be left:
+     * neither for a refused founding, nor for any other use case.
+     */
+    @AfterEach
+    void nothingElseIsAnnounced()
+    {
+        verifyNoMoreInteractions(events);
+    }
+
     // ---------------------------------------------------------------- founding a group (US-04-01)
 
     @Test
@@ -113,9 +128,12 @@ class GroupFacadeImplTest
 
         ArgumentCaptor<Group> group = ArgumentCaptor.forClass(Group.class);
         ArgumentCaptor<Membership> membership = ArgumentCaptor.forClass(Membership.class);
-        InOrder order = inOrder(groups, memberships);
+        InOrder order = inOrder(groups, memberships, events);
         order.verify(groups).save(group.capture());
         order.verify(memberships).save(membership.capture());
+        // Announced last, so that a listener finds the whole group including its owner.
+        order.verify(events).publishEvent(new GroupCreated(GROUP_ID, USER_ID,
+                group.getValue().getDataInfo().getCreated()));
 
         assertThat(group.getValue().isValid()).isTrue();
         assertThat(group.getValue().getDataInfo().getCreatedByObjectType()).isEqualTo(DataInfoObjectType.USER);
@@ -136,6 +154,7 @@ class GroupFacadeImplTest
 
         assertThat(created.visibility()).isEqualTo(GroupVisibility.PRIVATE);
         assertThat(created.description()).isNull();
+        verify(events).publishEvent(any(GroupCreated.class));
     }
 
     @Test

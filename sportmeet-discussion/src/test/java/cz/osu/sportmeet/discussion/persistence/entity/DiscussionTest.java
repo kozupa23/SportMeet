@@ -34,11 +34,27 @@ class DiscussionTest
     }
 
     @Test
+    void discussionOfAGroupHasNoEvent()
+    {
+        Discussion discussion = Discussion.forGroup(12L, 3L, CREATED);
+
+        assertThat(discussion.getGroupId()).isEqualTo(12L);
+        assertThat(discussion.getEventId()).isNull();
+        assertThat(discussion.isValid()).isTrue();
+        assertThat(discussion.getDataInfo().getCreated()).isEqualTo(CREATED);
+        assertThat(discussion.getDataInfo().getCreatedByObjectId()).contains(3L);
+        assertThat(discussion.getDataInfo().getCreatedByObjectType()).isEqualTo(DataInfoObjectType.USER);
+    }
+
+    @Test
     @SuppressWarnings("DataFlowIssue")
     void missingValuesAreRejected()
     {
         assertThatNullPointerException().isThrownBy(() -> Discussion.forEvent(null, 3L, CREATED));
         assertThatNullPointerException().isThrownBy(() -> Discussion.forEvent(12L, null, CREATED));
         assertThatNullPointerException().isThrownBy(() -> Discussion.forEvent(12L, 3L, null));
+        assertThatNullPointerException().isThrownBy(() -> Discussion.forGroup(null, 3L, CREATED));
+        assertThatNullPointerException().isThrownBy(() -> Discussion.forGroup(12L, null, CREATED));
+        assertThatNullPointerException().isThrownBy(() -> Discussion.forGroup(12L, 3L, null));
     }
 }

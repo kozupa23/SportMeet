@@ -249,7 +249,7 @@ class EventReplyCreationHttpTest
             long groupId = createGroup(owner, "PRIVATE");
             Target target = target(groupId, ownerId);
             long otherThread = data.thread(target.discussionId(), ownerId, "Vybavení", EARLIER);
-            long groupThread = data.thread(data.groupDiscussion(groupId, ownerId), ownerId, "Group", EARLIER);
+            long groupThread = data.thread(data.discussionOfGroup(groupId), ownerId, "Group", EARLIER);
             long invalid = data.comment(target.threadId(), null, ownerId, "Invalid", EARLIER);
             jdbcTemplate.update("UPDATE T_DISCUSSION_COMMENT SET VALID = FALSE WHERE ID = ?", invalid);
             long before = comments();

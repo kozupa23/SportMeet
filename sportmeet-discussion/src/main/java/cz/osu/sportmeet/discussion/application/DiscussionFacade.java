@@ -8,9 +8,9 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Discussion use cases: reading the discussion of an event, founding its threads, commenting in them and replying
- * to comments. Reading creates nothing: an event without a discussion is shown as having none, and a thread cannot
- * be founded in it.
+ * Discussion use cases. For an event: reading its discussion, founding threads, commenting in them and replying to
+ * comments. For a group: founding threads. No use case creates a missing discussion: an event without one is shown as
+ * having none, and a thread cannot be founded in it.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -94,6 +94,29 @@ public interface DiscussionFacade
      * @since 0.1.0
      */
     ThreadSummary createThread(String login, Long groupId, Long eventId, @Nullable String title);
+
+    /**
+     * Founds a thread in the discussion of a group. The thread has no comment yet and its title does not have to
+     * be unique. The checks run in this order: access, title, discussion.
+     *
+     * @param login   login of the signed-in user, who becomes the author
+     * @param groupId group identifier
+     * @param title   submitted title, or null when it was not sent
+     * @return the new thread
+     * @throws cz.osu.sportmeet.common.application.InvalidInputException if the title is missing, blank, too long or
+     *         contains control characters
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionUserInactiveException if the account is
+     *         not active
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionGroupNotFoundException if the group is
+     *         unavailable to the user
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedException if the user is not
+     *         a member of a public group
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionNotFoundException if the group has no
+     *         valid discussion
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    ThreadSummary createGroupThread(String login, Long groupId, @Nullable String title);
 
     /**
      * Adds a top-level comment, i.e. not a reply, to a thread of the discussion of an event. The same text may be
