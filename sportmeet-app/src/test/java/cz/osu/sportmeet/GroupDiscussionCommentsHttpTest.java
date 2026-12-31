@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * HTTP integration coverage for reading the comments of a thread of a group level by level (US-07-06).
- * Comments are inserted directly, because the application cannot add them to a group yet (US-07-08).
+ * Comments are inserted directly, because the tests need exact times and invalid rows.
  *
  * @author Radek Smiga
  * @since 0.1.0

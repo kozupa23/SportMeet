@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -262,6 +263,22 @@ class DiscussionPostgresTest
         assertThatThrownBy(() -> data.comment(secondThreadId, parentId, authorId, "Reply", CREATED_AT))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("fk_t_discussion_comment_parent");
+    }
+
+    /**
+     * The application rejects a blank text earlier, so only a direct insert reaches the constraint.
+     */
+    @Test
+    void blankCommentIsRefusedByTheDatabase()
+    {
+        long threadId = data.thread(data.groupDiscussion(groupId, authorId), authorId, "Thread", CREATED_AT);
+
+        for (String blank : List.of("", "   "))
+        {
+            assertThatThrownBy(() -> data.comment(threadId, null, authorId, blank, CREATED_AT))
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .hasMessageContaining("ck_t_discussion_comment_content");
+        }
     }
 
     /**
@@ -526,6 +543,35 @@ class DiscussionPostgresTest
     }
 
     /**
+     * Parallel top-level comments and then parallel replies to one of them, all in a thread of the group. Each is
+     * stored once and in its place, and neither the group, the thread nor the parent changes.
+     */
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void concurrentContributionsToAGroupAreAllStoredInTheirPlace() throws Exception
+    {
+        long threadId = data.thread(data.groupDiscussion(groupId, authorId), authorId, "Thread", CREATED_AT);
+        String login = authorLogin();
+        Long versionBefore = groupVersion();
+
+        List<Long> roots = storeAtOnce(() ->
+                discussionFacade.createGroupComment(login, groupId, threadId, "Same text"));
+        long parentId = roots.getFirst();
+        Map<String, Object> parentBefore = commentRow(parentId);
+        List<Long> replies = storeAtOnce(() ->
+                discussionFacade.createGroupReply(login, groupId, threadId, parentId, "Same text"));
+
+        assertThat(roots).hasSize(THREADS).doesNotHaveDuplicates();
+        assertThat(replies).hasSize(THREADS).doesNotHaveDuplicates();
+        assertThat(idsOfAllGroupPages(threadId, null)).containsExactlyInAnyOrderElementsOf(roots);
+        assertThat(idsOfAllGroupPages(threadId, parentId)).containsExactlyInAnyOrderElementsOf(replies);
+        assertThat(commentRow(parentId)).isEqualTo(parentBefore);
+        assertThat(groupVersion()).isEqualTo(versionBefore);
+        assertThat(jdbcTemplate.queryForObject("SELECT VERSION FROM T_DISCUSSION_THREAD WHERE ID = ?",
+                Long.class, threadId)).isZero();
+    }
+
+    /**
      * The message carries the same comment as the list, including the microseconds that PostgreSQL keeps. Whoever
      * loses the membership receives nothing more.
      */
@@ -654,6 +700,38 @@ class DiscussionPostgresTest
         }
 
         assertThat(replyCount(parentId)).isZero();
+    }
+
+    /**
+     * The same holds in a group: the reply waits for the invalidation and is then refused, not stored elsewhere.
+     */
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void replyInAGroupIsRefusedWhenItsParentIsBeingInvalidated() throws Exception
+    {
+        long threadId = data.thread(data.groupDiscussion(groupId, authorId), authorId, "Thread", CREATED_AT);
+        long parentId = data.comment(threadId, null, authorId, "Parent", CREATED_AT);
+        String login = authorLogin();
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor())
+        {
+            Future<CommentView> reply = new TransactionTemplate(transactionManager).execute(status ->
+            {
+                jdbcTemplate.update("UPDATE T_DISCUSSION_COMMENT SET VALID = FALSE WHERE ID = ?", parentId);
+                Future<CommentView> attempt = executor.submit(() ->
+                        discussionFacade.createGroupReply(login, groupId, threadId, parentId, "Reply"));
+                awaitLockWaitOrEnd(attempt);
+                assertThat(attempt.isDone()).as("the reply must wait for the invalidation").isFalse();
+
+                return attempt;
+            });
+
+            assertThatThrownBy(() -> Objects.requireNonNull(reply).get())
+                    .hasCauseInstanceOf(DiscussionCommentNotFoundException.class);
+        }
+
+        assertThat(jdbcTemplate.queryForList("SELECT ID FROM T_DISCUSSION_COMMENT WHERE THREAD_ID = ?", Long.class,
+                threadId)).containsExactly(parentId);
     }
 
     /**
@@ -814,6 +892,39 @@ class DiscussionPostgresTest
         {
             jdbcTemplate.execute("ALTER TABLE T_DISCUSSION DROP CONSTRAINT CK_TEST_NO_GROUP_DISCUSSION");
         }
+    }
+
+    /**
+     * Stores comments from several threads released at the same moment and returns their identifiers.
+     */
+    private static List<Long> storeAtOnce(Callable<CommentView> contribution) throws Exception
+    {
+        CountDownLatch ready = new CountDownLatch(THREADS);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<CommentView>> attempts = new ArrayList<>();
+        try (ExecutorService executor = Executors.newFixedThreadPool(THREADS))
+        {
+            for (int i = 0; i < THREADS; i++)
+            {
+                attempts.add(executor.submit(() ->
+                {
+                    ready.countDown();
+                    start.await();
+
+                    return contribution.call();
+                }));
+            }
+            ready.await();
+            start.countDown();
+        }
+
+        List<Long> ids = new ArrayList<>();
+        for (Future<CommentView> attempt : attempts)
+        {
+            ids.add(attempt.get().id());
+        }
+
+        return ids;
     }
 
     /**

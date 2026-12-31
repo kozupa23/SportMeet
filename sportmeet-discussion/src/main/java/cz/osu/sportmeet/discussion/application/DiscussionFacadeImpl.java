@@ -243,11 +243,9 @@ public class DiscussionFacadeImpl implements DiscussionFacade
         EventWriteAccess access = eventDiscussionAccess.requireWriteAccess(login, groupId, eventId);
         String normalizedContent = CommentContent.normalize(content);
         Long discussionId = requireEventThread(access.event().id(), threadId);
+        CommentView comment = storeComment(threadId, access.userId(), normalizedContent);
 
-        DiscussionComment comment = commentRepository.save(
-                DiscussionComment.createTopLevel(threadId, access.userId(), normalizedContent, now()));
-
-        return announced(access.event().id(), discussionId, view(comment, authors(List.of(access.userId())), 0));
+        return announced(access.event().id(), discussionId, comment);
     }
 
     /**
@@ -268,13 +266,49 @@ public class DiscussionFacadeImpl implements DiscussionFacade
         EventWriteAccess access = eventDiscussionAccess.requireWriteAccess(login, groupId, eventId);
         String normalizedContent = CommentContent.normalize(content);
         Long discussionId = requireEventThread(access.event().id(), threadId);
-        DiscussionComment parent = commentRepository.findValidForReply(parentId, threadId)
-                .orElseThrow(DiscussionCommentNotFoundException::new);
+        CommentView reply = storeReply(threadId, parentId, access.userId(), normalizedContent);
 
-        DiscussionComment reply = commentRepository.save(
-                DiscussionComment.createReply(parent, access.userId(), normalizedContent, now()));
+        return announced(access.event().id(), discussionId, reply);
+    }
 
-        return announced(access.event().id(), discussionId, view(reply, authors(List.of(access.userId())), 0));
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public CommentView createGroupComment(String login, Long groupId, Long threadId, @Nullable String content)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
+        Preconditions.checkNotNull(threadId, "threadId must not be null");
+
+        // Access comes first, so that a non-member gets the same answer whatever text they send.
+        Long authorId = groupDiscussionAccess.requireWriteAccess(login, groupId);
+        String normalizedContent = CommentContent.normalize(content);
+        requireGroupThread(groupId, threadId);
+
+        return storeComment(threadId, authorId, normalizedContent);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public CommentView createGroupReply(String login, Long groupId, Long threadId, Long parentId,
+                                        @Nullable String content)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
+        Preconditions.checkNotNull(threadId, "threadId must not be null");
+        Preconditions.checkNotNull(parentId, "parentId must not be null");
+
+        // Access comes first, so that a non-member gets the same answer whatever text they send.
+        Long authorId = groupDiscussionAccess.requireWriteAccess(login, groupId);
+        String normalizedContent = CommentContent.normalize(content);
+        requireGroupThread(groupId, threadId);
+
+        return storeReply(threadId, parentId, authorId, normalizedContent);
     }
 
     private static void checkThreadPaging(int page, int size)
@@ -375,6 +409,33 @@ public class DiscussionFacadeImpl implements DiscussionFacade
                 threadRepository.save(DiscussionThread.create(discussionId, authorId, title, now()));
 
         return summary(thread, authors(List.of(authorId)));
+    }
+
+    /**
+     * Stores a new top-level comment. The caller has already checked the right of the author to contribute and that
+     * the thread belongs to the discussion.
+     */
+    private CommentView storeComment(Long threadId, Long authorId, String content)
+    {
+        DiscussionComment comment =
+                commentRepository.save(DiscussionComment.createTopLevel(threadId, authorId, content, now()));
+
+        return view(comment, authors(List.of(authorId)), 0);
+    }
+
+    /**
+     * Stores a new reply under the same conditions as {@link #storeComment}. The parent has to be a valid comment of
+     * the thread and stays locked until the end of the transaction. Without it nothing is stored, so a reply never
+     * turns into a top-level comment.
+     */
+    private CommentView storeReply(Long threadId, Long parentId, Long authorId, String content)
+    {
+        DiscussionComment parent = commentRepository.findValidForReply(parentId, threadId)
+                .orElseThrow(DiscussionCommentNotFoundException::new);
+        DiscussionComment reply =
+                commentRepository.save(DiscussionComment.createReply(parent, authorId, content, now()));
+
+        return view(reply, authors(List.of(authorId)), 0);
     }
 
     /**

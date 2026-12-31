@@ -715,6 +715,124 @@ class DiscussionFacadeImplTest
         verify(comments, never()).save(any());
     }
 
+    /**
+     * An event with the identifier of the group has its own discussion, which must not be used. A comment of a group
+     * is not announced, because the open streams only belong to events (US-07-09).
+     */
+    @Test
+    void addsTopLevelCommentToTheThreadOfTheGroup()
+    {
+        allowGroupThread();
+        storeComments(41L);
+
+        CommentView result = facade.createGroupComment(LOGIN, GROUP_ID, THREAD_ID, "  Who brings balls?\n");
+
+        ArgumentCaptor<DiscussionComment> saved = ArgumentCaptor.forClass(DiscussionComment.class);
+        verify(comments).save(saved.capture());
+        assertThat(saved.getValue().getThreadId()).isEqualTo(THREAD_ID);
+        assertThat(saved.getValue().getParentId()).isNull();
+        assertThat(saved.getValue().getAuthorId()).isEqualTo(8L);
+        assertThat(saved.getValue().isValid()).isTrue();
+        assertThat(result).isEqualTo(new CommentView(41L, THREAD_ID, null, "Who brings balls?",
+                new UserSummary(8L, "Petr"), saved.getValue().getDataInfo().getCreated(), 0));
+        verify(threads, never()).save(any());
+        verifyNoInteractions(access);
+    }
+
+    @Test
+    void deniedAccessToTheGroupWinsOverInvalidComment()
+    {
+        DiscussionAccessDeniedException denied = DiscussionAccessDeniedException.forContributing();
+        when(groupAccess.requireWriteAccess(LOGIN, GROUP_ID)).thenThrow(denied);
+
+        assertThatThrownBy(() -> facade.createGroupComment(LOGIN, GROUP_ID, THREAD_ID, null)).isSameAs(denied);
+        assertThatThrownBy(() -> facade.createGroupReply(LOGIN, GROUP_ID, THREAD_ID, 41L, null)).isSameAs(denied);
+        verifyNoInteractions(discussions, threads, comments, users);
+    }
+
+    @Test
+    void invalidCommentIsRejectedBeforeLookingForTheThreadOfTheGroup()
+    {
+        when(groupAccess.requireWriteAccess(LOGIN, GROUP_ID)).thenReturn(8L);
+
+        assertThatThrownBy(() -> facade.createGroupComment(LOGIN, GROUP_ID, THREAD_ID, " \n "))
+                .isInstanceOf(InvalidInputException.class);
+        assertThatThrownBy(() -> facade.createGroupReply(LOGIN, GROUP_ID, THREAD_ID, 41L, " \n "))
+                .isInstanceOf(InvalidInputException.class);
+        verifyNoInteractions(discussions, threads, comments);
+    }
+
+    /**
+     * The thread exists in the discussion of the event with the identifier of the group, not in that of the group.
+     */
+    @Test
+    void contributionNeedsAThreadOfTheGroup()
+    {
+        when(groupAccess.requireWriteAccess(LOGIN, GROUP_ID)).thenReturn(8L);
+        allowGroupDiscussion();
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 5L))
+                .thenReturn(Optional.of(mock(DiscussionThread.class)));
+
+        assertThatThrownBy(() -> facade.createGroupComment(LOGIN, GROUP_ID, THREAD_ID, "Where?"))
+                .isInstanceOf(DiscussionThreadNotFoundException.class);
+        assertThatThrownBy(() -> facade.createGroupReply(LOGIN, GROUP_ID, THREAD_ID, 41L, "Here"))
+                .isInstanceOf(DiscussionThreadNotFoundException.class);
+        verifyNoInteractions(comments);
+    }
+
+    @Test
+    void contributionNeedsAnExistingDiscussionOfTheGroupAndCreatesNone()
+    {
+        when(groupAccess.requireWriteAccess(LOGIN, GROUP_ID)).thenReturn(8L);
+        when(discussions.findByGroupIdAndEventIdIsNullAndValidTrue(GROUP_ID)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> facade.createGroupComment(LOGIN, GROUP_ID, THREAD_ID, "Where?"))
+                .isInstanceOf(DiscussionThreadNotFoundException.class);
+        assertThatThrownBy(() -> facade.createGroupReply(LOGIN, GROUP_ID, THREAD_ID, 41L, "Here"))
+                .isInstanceOf(DiscussionThreadNotFoundException.class);
+        verify(discussions, never()).save(any());
+        verifyNoInteractions(threads, comments);
+    }
+
+    /**
+     * The parent is itself a reply here. The new reply refers to it, not to the top-level comment above it.
+     */
+    @Test
+    void addsReplyToTheGivenCommentOfTheGroup()
+    {
+        allowGroupThread();
+        storeComments(43L);
+        DiscussionComment root = DiscussionComment.createTopLevel(THREAD_ID, 9L, "Who?", CREATED);
+        ReflectionTestUtils.setField(root, "id", 41L);
+        DiscussionComment parent = DiscussionComment.createReply(root, 9L, "Me", CREATED);
+        ReflectionTestUtils.setField(parent, "id", 42L);
+        when(comments.findValidForReply(42L, THREAD_ID)).thenReturn(Optional.of(parent));
+
+        CommentView result = facade.createGroupReply(LOGIN, GROUP_ID, THREAD_ID, 42L, " Thanks \n");
+
+        ArgumentCaptor<DiscussionComment> saved = ArgumentCaptor.forClass(DiscussionComment.class);
+        verify(comments).save(saved.capture());
+        assertThat(saved.getValue().getThreadId()).isEqualTo(THREAD_ID);
+        assertThat(saved.getValue().getAuthorId()).isEqualTo(8L);
+        assertThat(result).isEqualTo(new CommentView(43L, THREAD_ID, 42L, "Thanks", new UserSummary(8L, "Petr"),
+                saved.getValue().getDataInfo().getCreated(), 0));
+        verifyNoInteractions(access);
+    }
+
+    /**
+     * A reply that lost its parent is refused and never stored as a top-level comment.
+     */
+    @Test
+    void replyWithoutAValidParentIsNotStoredInTheGroup()
+    {
+        allowGroupThread();
+        when(comments.findValidForReply(41L, THREAD_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> facade.createGroupReply(LOGIN, GROUP_ID, THREAD_ID, 41L, "Here"))
+                .isInstanceOf(DiscussionCommentNotFoundException.class);
+        verify(comments, never()).save(any());
+    }
+
     private CommentPage listRoots(@Nullable String cursor, int size)
     {
         return facade.listComments(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, null, cursor, size);
@@ -746,6 +864,17 @@ class DiscussionFacadeImplTest
         when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(GROUP_ID)).thenReturn(List.of(ofAnEvent));
     }
 
+    /**
+     * Lets user 8 contribute to the thread of the discussion of the group.
+     */
+    private void allowGroupThread()
+    {
+        when(groupAccess.requireWriteAccess(LOGIN, GROUP_ID)).thenReturn(8L);
+        allowGroupDiscussion();
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 6L))
+                .thenReturn(Optional.of(mock(DiscussionThread.class)));
+    }
+
     private void allowWriteAccess()
     {
         when(access.requireWriteAccess(LOGIN, GROUP_ID, EVENT_ID))
@@ -756,6 +885,21 @@ class DiscussionFacadeImplTest
     {
         Discussion discussion = discussion(5L);
         when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(EVENT_ID)).thenReturn(List.of(discussion));
+    }
+
+    /**
+     * Simulates the database assigning the identifier of a comment stored by user 8.
+     */
+    private void storeComments(long id)
+    {
+        when(comments.save(any())).thenAnswer(call ->
+        {
+            DiscussionComment comment = call.getArgument(0);
+            ReflectionTestUtils.setField(comment, "id", id);
+
+            return comment;
+        });
+        when(users.findUserSummaries(Set.of(8L))).thenReturn(List.of(new UserSummary(8L, "Petr")));
     }
 
     /**

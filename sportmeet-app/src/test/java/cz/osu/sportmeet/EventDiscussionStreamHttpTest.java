@@ -151,6 +151,33 @@ class EventDiscussionStreamHttpTest
         }
     }
 
+    /**
+     * The group and its event have the same identifier here, so a comment of the group announced by mistake under that
+     * identifier would reach the reader of the event.
+     */
+    @Test
+    void commentsOfTheGroupDoNotReachTheStreamOfItsEvent() throws Exception
+    {
+        useTheSameIdentifierForTheNextGroupAndEvent();
+        try (HttpClient owner = HttpTestSupport.newClient())
+        {
+            long ownerId = data.userId(register(owner, "owner"));
+            long groupId = createGroup(owner, "PRIVATE");
+            Place event = place(groupId, ownerId);
+            assertThat(event.eventId()).isEqualTo(groupId);
+            long groupThread = data.thread(data.discussionOfGroup(groupId), ownerId, "Vybavení", EARLIER);
+            String groupComments = "/api/v1/groups/" + groupId + "/discussion/threads/" + groupThread + "/comments";
+            try (SseTestClient stream = open(owner, event))
+            {
+                long commentId = created(owner, groupComments, "Group").get("id").asLong();
+                created(owner, groupComments + "/" + commentId + "/replies", "Reply in the group");
+                JsonNode expected = created(owner, event.commentsPath(), "Event");
+
+                assertThat(stream.next(SOON).data().get("comment")).isEqualTo(expected);
+            }
+        }
+    }
+
     @Test
     void eventWithoutDiscussionOpensSilently() throws Exception
     {
@@ -317,6 +344,17 @@ class EventDiscussionStreamHttpTest
             assertThat(problem.get("title")).isEqualTo(http.json(reading).get("title"));
             assertThat(problem.get("detail")).isEqualTo(http.json(reading).get("detail"));
         }
+    }
+
+    /**
+     * Moves both counters to the same unused number. They only go up, so other tests are not affected.
+     */
+    private void useTheSameIdentifierForTheNextGroupAndEvent()
+    {
+        Long next = jdbcTemplate.queryForObject("SELECT GREATEST((SELECT COALESCE(MAX(ID), 0) FROM T_GROUP), "
+                + "(SELECT COALESCE(MAX(ID), 0) FROM T_EVENT)) + 1", Long.class);
+        jdbcTemplate.execute("ALTER TABLE T_GROUP ALTER COLUMN ID RESTART WITH " + next);
+        jdbcTemplate.execute("ALTER TABLE T_EVENT ALTER COLUMN ID RESTART WITH " + next);
     }
 
     private void publishCommitted(Object event)

@@ -10,8 +10,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Discussion use cases. For an event: reading its discussion, founding threads, commenting in them and replying to
- * comments. For a group: reading its discussion and founding threads. No use case creates a missing discussion: an
- * event or a group without one is shown as having none, and a thread cannot be founded in it.
+ * comments. A group has the same use cases of its own. No use case creates a missing discussion: an event or a group
+ * without one is shown as having none, and nothing can be added to it.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -226,4 +226,57 @@ public interface DiscussionFacade
      */
     CommentView createReply(String login, Long groupId, Long eventId, Long threadId, Long parentId,
                             @Nullable String content);
+
+    /**
+     * Adds a top-level comment to a thread of the discussion of a group, in the same way as {@link #createComment}
+     * does for an event. Open streams do not learn about it yet (US-07-09). The checks run in this order: access,
+     * text, thread.
+     *
+     * @param login    login of the signed-in user, who becomes the author
+     * @param groupId  group identifier
+     * @param threadId thread of the discussion of the group
+     * @param content  submitted text, or null when it was not sent
+     * @return the new comment
+     * @throws cz.osu.sportmeet.common.application.InvalidInputException if the text is missing, blank, too long or
+     *         contains control characters other than line breaks and tabs
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionUserInactiveException if the account is
+     *         not active
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionGroupNotFoundException if the group is
+     *         unavailable to the user
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedException if the user is not
+     *         a member of a public group
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException if the discussion
+     *         of the group has no such valid thread
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    CommentView createGroupComment(String login, Long groupId, Long threadId, @Nullable String content);
+
+    /**
+     * Adds a reply to a comment of a thread of a group, in the same way as {@link #createReply} does for an event.
+     * A reply without a valid parent is refused, never stored as a top-level comment. Open streams do not learn about
+     * it yet (US-07-09). The checks run in this order: access, text, thread, parent comment.
+     *
+     * @param login    login of the signed-in user, who becomes the author
+     * @param groupId  group identifier
+     * @param threadId thread of the discussion of the group
+     * @param parentId comment of the thread being replied to
+     * @param content  submitted text, or null when it was not sent
+     * @return the new reply
+     * @throws cz.osu.sportmeet.common.application.InvalidInputException if the text is missing, blank, too long or
+     *         contains control characters other than line breaks and tabs
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionUserInactiveException if the account is
+     *         not active
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionGroupNotFoundException if the group is
+     *         unavailable to the user
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedException if the user is not
+     *         a member of a public group
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException if the discussion
+     *         of the group has no such valid thread
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException if the thread
+     *         has no such valid comment
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    CommentView createGroupReply(String login, Long groupId, Long threadId, Long parentId, @Nullable String content);
 }
