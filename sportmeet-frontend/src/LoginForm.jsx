@@ -3,12 +3,40 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import './LoginForm.css';
 
+const AUTH_ERROR_KEYS = {
+  'auth.message3': 'login.error.invalidCredentials',
+};
+
+function getLoginErrorMessage(err, t) {
+  const raw = err?.message;
+  if (raw && AUTH_ERROR_KEYS[raw]) {
+    return t(AUTH_ERROR_KEYS[raw]);
+  }
+  if (raw && t(raw) !== raw) {
+    return t(raw);
+  }
+  return raw || t('common.unexpectedError');
+}
+
+function validateLogin(loginData) {
+  const errors = {};
+  if (!loginData.email.trim()) {
+    errors.email = 'login.validation.emailRequired';
+  }
+  if (!loginData.password.trim()) {
+    errors.password = 'login.validation.passwordRequired';
+  }
+  return errors;
+}
+
 export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
 
   // Hodnoty zadané do přihlašovacího formuláře
   const [loginData, setLoginData] = useState({ email: '', password: '' });
+  // Označení polí, se kterými uživatel pracoval nebo odeslal formulář
+  const [touched, setTouched] = useState({});
   // Brání vícenásobnému odeslání formuláře během probíhajícího požadavku
   const [pending, setPending] = useState(false);
   // Chybová zpráva zobrazená při neúspěšném přihlášení
@@ -21,6 +49,8 @@ export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
 
   // Pokud není okno otevřené, nic se nevykresluje
   if (!isOpen) return null;
+
+  const fieldErrors = validateLogin(loginData);
 
   // Zahájí přetahování okna a uloží počáteční posun kurzoru vůči oknu
   const handleMouseDown = (e) => {
@@ -50,13 +80,16 @@ export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
     e.preventDefault();
     if (pending) return;
     setLoginError('');
+    setTouched({ email: true, password: true });
+    if (Object.keys(fieldErrors).length) return;
     setPending(true);
     try {
       await onLoginSuccess(loginData.email.trim(), loginData.password);
       setLoginData({ email: '', password: '' });
+      setTouched({});
     } catch (err) {
       console.error('Login failed:', err);
-      setLoginError(err?.message || t('common.unexpectedError'));
+      setLoginError(getLoginErrorMessage(err, t));
     } finally {
       setPending(false);
     }
@@ -112,7 +145,7 @@ export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
           </div>
         )}
 
-        <form onSubmit={handleSubmit}>
+        <form noValidate onSubmit={handleSubmit}>
           <div className="login-form-group">
             <label htmlFor="login-email">{t('login.emailLabel')} *</label>
             <input
@@ -120,9 +153,16 @@ export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
               type="text"
               placeholder={t('login.emailPlaceholder')}
               value={loginData.email}
+              onBlur={() => setTouched((prev) => ({ ...prev, email: true }))}
+              aria-invalid={Boolean(touched.email && fieldErrors.email)}
+              aria-describedby="login-email-error"
               onChange={(e) => setLoginData({ ...loginData, email: e.target.value })}
-              required
             />
+            {touched.email && fieldErrors.email && (
+              <small className="login-field-error" id="login-email-error" role="alert">
+                {t(fieldErrors.email)}
+              </small>
+            )}
           </div>
 
           <div className="login-form-group login-form-group--last">
@@ -132,9 +172,16 @@ export default function LoginForm({ isOpen, onClose, onLoginSuccess }) {
               type="password"
               placeholder={t('common.passwordPlaceholder')}
               value={loginData.password}
+              onBlur={() => setTouched((prev) => ({ ...prev, password: true }))}
+              aria-invalid={Boolean(touched.password && fieldErrors.password)}
+              aria-describedby="login-password-error"
               onChange={(e) => setLoginData({ ...loginData, password: e.target.value })}
-              required
             />
+            {touched.password && fieldErrors.password && (
+              <small className="login-field-error" id="login-password-error" role="alert">
+                {t(fieldErrors.password)}
+              </small>
+            )}
           </div>
 
           {/* Tlačítko je během odesílání deaktivované a zobrazuje průběh */}

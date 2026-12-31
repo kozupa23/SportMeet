@@ -1,5 +1,22 @@
 @import './RegisterForm.css';
 
+.register-card .group-form-eyebrow {
+  margin: 0 0 8px 0;
+  padding: 0;
+  background: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  display: block;
+  text-align: center;
+  font-size: 0.96rem !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-primary, #2d6a4f) !important;
+  line-height: 1.35;
+}
+
 .register-main-content .form-group textarea {
   padding: 12px 14px;
   border: 1px solid var(--border-color, #e2e8f0);

@@ -29,7 +29,7 @@
 
 .register-main-content .register-card {
   width: 100%;
-  max-width: 760px;
+  max-width: 580px;
   background-color: var(--bg-card, #ffffff);
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: var(--radius-lg, 24px);

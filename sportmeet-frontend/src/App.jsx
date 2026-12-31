@@ -6,6 +6,7 @@ import CreateGroupForm from './CreateGroupForm';
 import GroupDetail from './GroupDetail';
 import GroupEdit from './GroupEdit';
 import CreateEventForm from './CreateEventForm';
+import EventDetail from './EventDetail';
 
 function App() {
   return (
@@ -23,6 +24,9 @@ function App() {
           <Route path="/groups/:groupId/edit" element={<GroupEdit />} />
           <Route path="/events/create" element={<CreateEventForm />} />
           <Route path="/groups/:groupId/events/create" element={<CreateEventForm />} />
+          <Route path="/events/detail" element={<EventDetail openPickerOnStart />} />
+          <Route path="/events/:eventId" element={<EventDetail />} />
+          <Route path="/groups/:groupId/events/:eventId" element={<EventDetail />} />
         </Routes>
       </div>
     </Router>

@@ -28,13 +28,18 @@ export default function Navbar({
 
   // Výchozí položky menu skupin, pokud nejsou předány z nadřazené komponenty
   const resolvedGroupMenuItems = groupMenuItems ?? [
-    { id: 'create', label: t('nav.group.create'), path: '/groups/create' },
     { id: 'detail', label: t('nav.group.detail'), path: '/groups/detail' },
+    { id: 'create', label: t('nav.group.create'), path: '/groups/create' },
     { id: 'edit', label: t('nav.group.edit'), path: '/groups/edit' },
   ];
 
-  // Výchozí položky menu sportovních akcí (zatím pouze jednorázová akce)
+  // Výchozí položky menu sportovních akcí: Moje akce a založení jednorázové akce
   const resolvedEventMenuItems = eventMenuItems ?? [
+    {
+      id: 'my-events',
+      label: t('nav.event.myEvents'),
+      path: '/events/detail',
+    },
     {
       id: 'create-one-time',
       label: t('nav.event.createOneTime'),

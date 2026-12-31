@@ -173,7 +173,7 @@ export default function Dashboard() {
         <div className="sportmeet-wrapper">
           {/* Úvodní hero sekce s hlavním sdělením a tlačítky podle stavu přihlášení */}
           <section className="hero-section" aria-labelledby="hero-heading">
-            <span className="hero-pill">{t('dashboard.heroPill')}</span>
+            <p className="hero-eyebrow">{t('dashboard.heroPill')}</p>
             <h1 id="hero-heading" className="hero-title">
               {t('dashboard.heroTitlePrefix')}{' '}
               <span>{t('dashboard.heroTitleHighlight')}</span>

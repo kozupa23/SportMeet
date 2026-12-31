@@ -129,6 +129,19 @@
   box-shadow: 0 0 0 3px rgba(45, 106, 79, 0.16);
 }
 
+.login-form-group input[aria-invalid='true'] {
+  border-color: var(--danger-text, #dc2626);
+  background-color: var(--danger-bg, #fef2f2);
+}
+
+.login-field-error {
+  color: var(--danger-text, #dc2626);
+  display: block;
+  margin-top: 6px;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
 .login-submit-btn {
   width: 100%;
   padding: 13px 20px;
