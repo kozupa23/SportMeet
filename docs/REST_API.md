@@ -32,6 +32,7 @@
 | POST | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads` | discussion | ano | **ano** | 201 JSON + Location |
 | POST | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments` | discussion | ano | **ano** | 201 JSON |
 | POST | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments/{commentId}/replies` | discussion | ano | **ano** | 201 JSON |
+| POST | `/api/v1/groups/{groupId}/discussion/threads` | discussion | ano | **ano** | 201 JSON + Location |
 
 
 *Odhlášení je bezpečnostní operace nad aktuální session; jeho přesná odezva bez platného přihlášení závisí na zpracování Spring Security a není samostatně deklarována controllerem. Pro FE doporučujeme volat ho z přihlášeného stavu.*
@@ -264,7 +265,7 @@ Lze poslat i obě pole zároveň. Vynechaná pole zůstávají beze změny. Těl
 
 **POST** `/api/v1/groups` · vyžaduje přihlášení a CSRF · JSON.
 
-Přihlášený uživatel se stává jediným aktivním vlastníkem (`OWNER`) nové skupiny. Skupina, členství vlastníka i jeho záznam v historii skupiny se ukládají v jedné transakci. Vlastník se nikdy neposílá v těle: získá se z autentizovaného principala.
+Přihlášený uživatel se stává jediným aktivním vlastníkem (`OWNER`) nové skupiny. Skupina, členství vlastníka i jeho záznam v historii skupiny se ukládají v jedné transakci. Vzniká v ní i prázdná diskuze skupiny (viz sekce 17); když se ji nepodaří uložit, nevznikne ani skupina. Vlastník se nikdy neposílá v těle: získá se z autentizovaného principala.
 
 | Pole | Typ | Povinné | API validace / aplikační pravidlo |
 |---|---|---|---|
@@ -977,6 +978,44 @@ Chybějící `title` nebo `content` se tedy hlásí až po kontrole přístupu: 
 
 `content` komentáře, `title` vlákna, `eventTitle` i `displayName` jsou **nedůvěryhodný text od uživatelů**. API je vrací tak, jak jsou uložené, bez escapování a bez odstraňování HTML. Vykreslujte je jako prostý text (v Reactu běžné `{comment.content}`), nikdy přes `dangerouslySetInnerHTML` ani `innerHTML`.
 
+## 17. Diskuze skupiny (US-07-07)
+
+Domluva, která se týká celé skupiny a ne konkrétní akce. Diskuze vzniká spolu se skupinou. Přes API v ní jde zatím jen **založit vlákno**; výpis vláken (US-07-06), komentáře (US-07-08) a živé aktualizace (US-07-09) ještě neexistují, takže založené vlákno zatím nejde přes API načíst.
+
+### Založení vlákna skupiny
+
+**POST** `/api/v1/groups/{groupId}/discussion/threads` · vyžaduje přihlášení a CSRF · JSON.
+
+```json
+{ "title": "Společné vybavení" }
+```
+
+**201 Created**, `Location: /api/v1/groups/42/discussion/threads/8`:
+
+```json
+{ "id": 8, "title": "Společné vybavení", "author": { "id": 3, "displayName": "Petr" }, "createdAt": "2026-12-30T17:05:00.123456Z" }
+```
+
+Tělo požadavku, pravidla názvu, tvar odpovědi i opakované odeslání jsou stejné jako u [vlákna akce](#založení-vlákna). Diskuzi určuje jen skupina v adrese; `discussionId`, `eventId` ani jiné další pole se v těle nepřijímá (`400`).
+
+Vlákno smí založit jen **aktuální člen skupiny**, všechny role stejně. Viditelnost `PUBLIC` ani účast na akci skupiny právo nedává. Ověřuje se znovu při každém požadavku, takže člen odebraný při rozepsaném formuláři dostane chybu; frontend by měl zadaný název ponechat.
+
+| Stav | `title` | Kdy | `detail` |
+|---|---|---|---|
+| **400** | `Invalid discussion request` | `groupId` není číslo | `Identifiers must be numbers.` |
+| **400** | `Invalid discussion request` | tělo chybí, není platný JSON objekt, `title` je objekt nebo pole, nebo je v těle neznámé pole | `Request body is invalid.` |
+| **400** | `Invalid discussion request` | neplatný název | stejné texty jako u [vlákna akce](#chyby) (`Thread title …`) |
+| **401** | – | uživatel není přihlášen | bez těla |
+| **403** | – | chybí platný CSRF token, i když uživatel není přihlášen | bez `ProblemDetail`; tělo generuje Spring Security / Spring Boot |
+| **403** | `User account not active` | účet přihlášeného uživatele už není `ACTIVE` | přesné znění nezaručujeme |
+| **403** | `Operation not allowed` | nečlen veřejné skupiny | `You are not allowed to contribute to this discussion.` |
+| **404** | `Group not found` | skupina neexistuje, je neplatná, nebo je soukromá a uživatel v ní není | `Group not found.` |
+| **404** | `Discussion not found` | skupina nemá platnou diskuzi, protože vznikla dřív, než se diskuze začala zakládat spolu se skupinou | `Discussion not found.` |
+
+**Pořadí kontrol:** CSRF → přihlášení → aktivní účet v session → tvar požadavku → účet, skupina a členství → název → diskuze. Nečlen tak dostane stejnou odpověď bez ohledu na to, jaký název pošle.
+
+Vznik diskuze spolu se skupinou a pravidla názvu jsou **předběžné**, dokud je tým nepotvrdí v KAN-481.
+
 ## Typický scénář pro frontend a API testy
 
 1. `POST /api/v1/users` → `201` a nový účet `ACTIVE`.
@@ -995,8 +1034,9 @@ Chybějící `title` nebo `content` se tedy hlásí až po kontrole přístupu: 
 14. `POST` na `…/discussion/threads` téže akce s `{ "title": "Doprava" }` a s CSRF → `201`, nové vlákno s `Location`; opakovaný `GET` diskuze ho obsahuje.
 15. `POST` na `{Location vlákna}/comments` s `{ "content": "Kde je sraz?" }` a s CSRF → `201`, nový komentář s `parentId` = `null`; `GET` na stejné adrese ho vrací jako první.
 16. `POST` na `{Location vlákna}/comments/{id komentáře}/replies` s `{ "content": "U haly" }` a s CSRF → `201`, `parentId` = ID komentáře; `GET {Location vlákna}/comments?parentId={id komentáře}` odpověď vrací a komentář má `replyCount` = 1.
-17. `DELETE` na `{URL skupiny}/members/{userId}` přidaného člena s CSRF → `200`, detail skupiny bez odebraného člena a s `version` zvýšenou o jedna.
-18. `POST /api/v1/auth/logout` s CSRF → `204`; opakovaný `GET /api/v1/auth/session` → `401`.
+17. `POST` na `{URL skupiny}/discussion/threads` s `{ "title": "Vybavení" }` a s CSRF → `201`, nové vlákno v diskuzi skupiny s `Location`.
+18. `DELETE` na `{URL skupiny}/members/{userId}` přidaného člena s CSRF → `200`, detail skupiny bez odebraného člena a s `version` zvýšenou o jedna.
+19. `POST /api/v1/auth/logout` s CSRF → `204`; opakovaný `GET /api/v1/auth/session` → `401`.
 
 ## Údržba dokumentace
 
