@@ -35,6 +35,8 @@
 | GET | `/api/v1/groups/{groupId}/discussion` | discussion | ano | ne | 200 JSON |
 | GET | `/api/v1/groups/{groupId}/discussion/threads/{threadId}/comments` | discussion | ano | ne | 200 JSON |
 | POST | `/api/v1/groups/{groupId}/discussion/threads` | discussion | ano | **ano** | 201 JSON + Location |
+| POST | `/api/v1/groups/{groupId}/discussion/threads/{threadId}/comments` | discussion | ano | **ano** | 201 JSON |
+| POST | `/api/v1/groups/{groupId}/discussion/threads/{threadId}/comments/{commentId}/replies` | discussion | ano | **ano** | 201 JSON |
 
 
 *Odhlášení je bezpečnostní operace nad aktuální session; jeho přesná odezva bez platného přihlášení závisí na zpracování Spring Security a není samostatně deklarována controllerem. Pro FE doporučujeme volat ho z přihlášeného stavu.*
@@ -980,11 +982,11 @@ Chybějící `title` nebo `content` se tedy hlásí až po kontrole přístupu: 
 
 `content` komentáře, `title` vlákna, `eventTitle` i `displayName` jsou **nedůvěryhodný text od uživatelů**. API je vrací tak, jak jsou uložené, bez escapování a bez odstraňování HTML. Vykreslujte je jako prostý text (v Reactu běžné `{comment.content}`), nikdy přes `dangerouslySetInnerHTML` ani `innerHTML`.
 
-## 17. Diskuze skupiny (US-07-06 a US-07-07)
+## 17. Diskuze skupiny (US-07-06 až US-07-08)
 
-Domluva, která se týká celé skupiny a ne konkrétní akce. Diskuze vzniká spolu se skupinou. Přes API ji jde **číst** a **založit v ní vlákno**. Přidávání komentářů a odpovědí (US-07-08) a živé aktualizace (US-07-09) ještě neexistují, takže vlákna založená přes API jsou zatím bez komentářů.
+Domluva, která se týká celé skupiny a ne konkrétní akce. Diskuze vzniká spolu se skupinou. Přes API ji jde **číst**, **založit v ní vlákno**, **přidat komentář** a **odpovědět**. Živé aktualizace (US-07-09) ještě neexistují: nové příspěvky ostatních se objeví až po novém načtení a stream akce je neobsahuje.
 
-Číst i zakládat vlákna smí jen **aktuální člen skupiny**, všechny role stejně. Viditelnost `PUBLIC`, účast na akci skupiny ani členství v jiné skupině právo nedává. Ověřuje se znovu při každém požadavku, tedy i u každé další stránky.
+Číst i psát smí jen **aktuální člen skupiny**, všechny role stejně. Viditelnost `PUBLIC`, účast na akci skupiny ani členství v jiné skupině právo nedává. Ověřuje se znovu při každém požadavku, tedy i u každé další stránky a u každé odpovědi z dříve otevřeného formuláře.
 
 Diskuzi určuje jen skupina v adrese. Vlákna akcí se v ní nikdy neobjeví a vlákno akce nejde otevřít přes adresu skupiny ani naopak (`404 Thread not found`).
 
@@ -1067,7 +1069,46 @@ Tělo požadavku, pravidla názvu, tvar odpovědi i opakované odeslání jsou s
 
 **Pořadí kontrol:** CSRF → přihlášení → aktivní účet v session → tvar požadavku → účet, skupina a členství → název → diskuze. Nečlen tak dostane stejnou odpověď bez ohledu na to, jaký název pošle.
 
-Čtení jen pro aktivní členy, vznik diskuze spolu se skupinou, skrývání neplatných komentářů, neomezená hloubka odpovědí a pravidla názvu jsou **předběžné**, dokud je tým nepotvrdí v KAN-481.
+### Přidání komentáře a odpovědi ve skupině
+
+| Co | Adresa (**POST**, přihlášení a CSRF, JSON) |
+|---|---|
+| Samostatný komentář | `/api/v1/groups/{groupId}/discussion/threads/{threadId}/comments` |
+| Odpověď na `commentId` | `/api/v1/groups/{groupId}/discussion/threads/{threadId}/comments/{commentId}/replies` |
+
+```json
+{ "content": "Kdo vezme míče?" }
+```
+
+**201 Created** bez hlavičky `Location`:
+
+```json
+{
+  "id": 51, "threadId": 8, "parentId": null, "content": "Kdo vezme míče?",
+  "author": { "id": 3, "displayName": "Petr" }, "createdAt": "2026-12-31T17:06:00.123456Z", "replyCount": 0
+}
+```
+
+U odpovědi je `parentId` rovno `commentId` z adresy. Pravidla textu, tvar odpovědi, zařazení do seznamu, hloubka i opakované odeslání jsou stejné jako u [komentáře](#přidání-komentáře) a [odpovědi](#odpověď-na-komentář) akce, liší se jen adresa. Tělo smí obsahovat jen `content`; `parentId` ani jiné pole se nepřijímá (`400`).
+
+Odpověď, jejíž komentář mezitím přestal platit, se odmítne a **neuloží se ani jako samostatný komentář**. Člen odebraný při rozepsaném formuláři dostane chybu; frontend by měl text ponechat.
+
+| Stav | `title` | Kdy | `detail` |
+|---|---|---|---|
+| **400** | `Invalid discussion request` | `groupId`, `threadId` nebo `commentId` není číslo | `Identifiers must be numbers.` |
+| **400** | `Invalid discussion request` | tělo chybí, není platný JSON objekt, `content` je objekt nebo pole, nebo je v těle neznámé pole | `Request body is invalid.` |
+| **400** | `Invalid discussion request` | neplatný text | stejné texty jako u [komentáře akce](#chyby) (`Comment content …`) |
+| **401** | – | uživatel není přihlášen | bez těla |
+| **403** | – | chybí platný CSRF token, i když uživatel není přihlášen | bez `ProblemDetail`; tělo generuje Spring Security / Spring Boot |
+| **403** | `User account not active` | účet přihlášeného uživatele už není `ACTIVE` | přesné znění nezaručujeme |
+| **403** | `Operation not allowed` | nečlen veřejné skupiny | `You are not allowed to contribute to this discussion.` |
+| **404** | `Group not found` | skupina neexistuje, je neplatná, nebo je soukromá a uživatel v ní není | `Group not found.` |
+| **404** | `Thread not found` | vlákno neexistuje, je neplatné, nebo nepatří do platné diskuze této skupiny | `Thread not found.` |
+| **404** | `Comment not found` | jen odpověď: komentář `commentId` neexistuje, je neplatný, nebo patří jinému vláknu | `Comment not found.` |
+
+**Pořadí kontrol:** CSRF → přihlášení → aktivní účet v session → tvar požadavku → účet, skupina a členství → text → diskuze a vlákno → komentář, na který se odpovídá. Nečlen tak dostane stejnou odpověď bez ohledu na text i na to, jestli vlákno nebo komentář existuje.
+
+Čtení jen pro aktivní členy, vznik diskuze spolu se skupinou, skrývání neplatných komentářů, neomezená hloubka odpovědí a pravidla názvu i textu jsou **předběžné**, dokud je tým nepotvrdí v KAN-481.
 
 ## Typický scénář pro frontend a API testy
 
@@ -1089,8 +1130,9 @@ Tělo požadavku, pravidla názvu, tvar odpovědi i opakované odeslání jsou s
 16. `POST` na `{Location vlákna}/comments/{id komentáře}/replies` s `{ "content": "U haly" }` a s CSRF → `201`, `parentId` = ID komentáře; `GET {Location vlákna}/comments?parentId={id komentáře}` odpověď vrací a komentář má `replyCount` = 1.
 17. `POST` na `{URL skupiny}/discussion/threads` s `{ "title": "Vybavení" }` a s CSRF → `201`, nové vlákno v diskuzi skupiny s `Location`.
 18. `GET {URL skupiny}/discussion` → `200`, číselné `discussionId` a v seznamu jen vlákno z předchozího kroku, žádné z akce; `GET {Location vlákna skupiny}/comments` → `200` a prázdný seznam.
-19. `DELETE` na `{URL skupiny}/members/{userId}` přidaného člena s CSRF → `200`, detail skupiny bez odebraného člena a s `version` zvýšenou o jedna.
-20. `POST /api/v1/auth/logout` s CSRF → `204`; opakovaný `GET /api/v1/auth/session` → `401`.
+19. `POST` na `{Location vlákna skupiny}/comments` s `{ "content": "Kdo vezme míče?" }` a s CSRF → `201`, `parentId` = `null`; `POST` na `{Location vlákna skupiny}/comments/{id komentáře}/replies` s `{ "content": "Já" }` a s CSRF → `201`, `parentId` = ID komentáře. `GET {Location vlákna skupiny}/comments` pak vrací komentář s `replyCount` = 1.
+20. `DELETE` na `{URL skupiny}/members/{userId}` přidaného člena s CSRF → `200`, detail skupiny bez odebraného člena a s `version` zvýšenou o jedna.
+21. `POST /api/v1/auth/logout` s CSRF → `204`; opakovaný `GET /api/v1/auth/session` → `401`.
 
 ## Údržba dokumentace
 

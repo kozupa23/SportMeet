@@ -128,7 +128,7 @@ Testy všech backendových modulů:
 
 HTTP, persistence a architektonické testy modulu jsou v `src/test`. Testovací konfigurace používá H2.
 
-Chování specifické pro PostgreSQL ověřuje `DiscussionPostgresTest`: spustí kontejner `postgres:17` přes Testcontainers a projde Flyway migrace včetně částečných unikátních indexů, omezení diskuzí a členství, indexy pro čtení, stránkování u akce i skupiny, souběžné zakládání diskuzí skupiny a vláken akce i skupiny a přidávání komentářů a odpovědí včetně jejich živého doručení, zámek na komentáři, na který se odpovídá, a to, že po neúspěšném zápisu nezůstane akce ani skupina bez diskuze, ani komentář. Potřebuje běžící Docker; bez něj se přeskočí (`disabledWithoutDocker`), takže sestavení ho nevyžaduje. Že testy opravdu proběhly, je potřeba zkontrolovat ve výpisu (počet přeskočených).
+Chování specifické pro PostgreSQL ověřuje `DiscussionPostgresTest`: spustí kontejner `postgres:17` přes Testcontainers a projde Flyway migrace včetně částečných unikátních indexů, omezení diskuzí a členství, indexy pro čtení, stránkování u akce i skupiny, souběžné zakládání diskuzí skupiny a vláken a přidávání komentářů a odpovědí u akce i skupiny, živé doručení u akce, odmítnutí prázdného komentáře databází, zámek na komentáři, na který se odpovídá, a to, že po neúspěšném zápisu nezůstane akce ani skupina bez diskuze, ani komentář. Potřebuje běžící Docker; bez něj se přeskočí (`disabledWithoutDocker`), takže sestavení ho nevyžaduje. Že testy opravdu proběhly, je potřeba zkontrolovat ve výpisu (počet přeskočených).
 
 ## Úplný REST API kontrakt
 
