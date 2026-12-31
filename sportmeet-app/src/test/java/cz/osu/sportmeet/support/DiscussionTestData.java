@@ -123,7 +123,23 @@ public class DiscussionTestData
     }
 
     /**
-     * Inserts the discussion of a group.
+     * Finds the discussion the application created together with a group.
+     *
+     * @param groupId owning group
+     * @return identifier of its only valid discussion
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    public long discussionOfGroup(long groupId)
+    {
+        Long id = jdbc.queryForObject("SELECT ID FROM T_DISCUSSION WHERE GROUP_ID = ? AND VALID = TRUE", Long.class,
+                groupId);
+
+        return Preconditions.checkNotNull(id, "group has no valid discussion").longValue();
+    }
+
+    /**
+     * Inserts the discussion of a group that was inserted directly, not founded through the application.
      *
      * @param groupId   owning group
      * @param creatorId creator identifier

@@ -384,7 +384,7 @@ class EventCommentCreationHttpTest
             Place place = place(groupId, ownerId);
             long threadOfOtherEvent = place(groupId, ownerId).threadId();
             long threadOfOtherGroup = place(createGroup(owner, "PRIVATE"), ownerId).threadId();
-            long threadOfTheGroup = data.thread(data.groupDiscussion(groupId, ownerId), ownerId, "Group", EARLIER);
+            long threadOfTheGroup = data.thread(data.discussionOfGroup(groupId), ownerId, "Group", EARLIER);
             long invalidThread = data.thread(place.discussionId(), ownerId, "Invalid", EARLIER);
             jdbcTemplate.update("UPDATE T_DISCUSSION_THREAD SET VALID = FALSE WHERE ID = ?", invalidThread);
             Place invalidDiscussion = place(groupId, ownerId);

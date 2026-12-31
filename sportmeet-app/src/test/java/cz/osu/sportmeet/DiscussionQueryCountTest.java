@@ -57,9 +57,7 @@ class DiscussionQueryCountTest
         readerId = data.user("Reader");
         login = String.valueOf(jdbcTemplate.queryForObject("SELECT LOGIN FROM T_USER WHERE ID = ?", String.class,
                 readerId));
-        groupId = groupRepository.saveAndFlush(Group.create("Florbal", null, GroupVisibility.PRIVATE, readerId,
-                CREATED)).getId();
-        data.addMembership(groupId, readerId, "MEMBER");
+        groupId = newGroup();
     }
 
     @Test
@@ -80,6 +78,68 @@ class DiscussionQueryCountTest
 
         assertThat(single).isPositive();
         assertThat(many).isEqualTo(single);
+    }
+
+    @Test
+    void groupThreadPageUsesConstantNumberOfQueries()
+    {
+        long single = groupThreadPageQueries(1);
+        // A full page of 20 threads would need one more query to count them all.
+        long many = groupThreadPageQueries(19);
+
+        assertThat(single).isPositive();
+        assertThat(many).isEqualTo(single);
+    }
+
+    @Test
+    void groupCommentPageUsesConstantNumberOfQueries()
+    {
+        long single = groupCommentPageQueries(1);
+        long many = groupCommentPageQueries(20);
+
+        assertThat(single).isPositive();
+        assertThat(many).isEqualTo(single);
+    }
+
+    private long groupThreadPageQueries(int threads)
+    {
+        long ownGroupId = newGroup();
+        long discussionId = data.groupDiscussion(ownGroupId, readerId);
+        for (int i = 0; i < threads; i++)
+        {
+            data.thread(discussionId, data.user("Author " + i), "Thread", CREATED.plusMinutes(i));
+        }
+
+        Statistics statistics = clearedStatistics();
+        assertThat(discussionFacade.getGroupDiscussion(login, ownGroupId, 0, 20).threads().content())
+                .hasSize(threads);
+
+        return statistics.getPrepareStatementCount();
+    }
+
+    private long groupCommentPageQueries(int comments)
+    {
+        long ownGroupId = newGroup();
+        long threadId = data.thread(data.groupDiscussion(ownGroupId, readerId), readerId, "Thread", CREATED);
+        for (int i = 0; i < comments; i++)
+        {
+            data.comment(threadId, null, data.user("Author " + i), "Text", CREATED.plusMinutes(i));
+        }
+
+        Statistics statistics = clearedStatistics();
+        assertThat(discussionFacade.listGroupComments(login, ownGroupId, threadId, null, null, 20).content())
+                .hasSize(comments);
+
+        return statistics.getPrepareStatementCount();
+    }
+
+    private long newGroup()
+    {
+        long id = groupRepository.saveAndFlush(Group.create("Florbal", null, GroupVisibility.PRIVATE, readerId,
+                CREATED)).getId();
+        data.addMembership(id, readerId, "MEMBER");
+
+        return id;
     }
 
     private long commentPageQueries(int comments)

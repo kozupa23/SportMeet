@@ -3,14 +3,15 @@ package cz.osu.sportmeet.discussion.application;
 import cz.osu.sportmeet.discussion.application.dto.CommentPage;
 import cz.osu.sportmeet.discussion.application.dto.CommentView;
 import cz.osu.sportmeet.discussion.application.dto.EventDiscussion;
+import cz.osu.sportmeet.discussion.application.dto.GroupDiscussion;
 import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Discussion use cases: reading the discussion of an event, founding its threads, commenting in them and replying
- * to comments. Reading creates nothing: an event without a discussion is shown as having none, and a thread cannot
- * be founded in it.
+ * Discussion use cases. For an event: reading its discussion, founding threads, commenting in them and replying to
+ * comments. For a group: reading its discussion and founding threads. No use case creates a missing discussion: an
+ * event or a group without one is shown as having none, and a thread cannot be founded in it.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -70,6 +71,55 @@ public interface DiscussionFacade
                              @Nullable String cursor, int size);
 
     /**
+     * Returns the discussion of a group with one page of its threads, newest first. Threads of the events of the group
+     * are not included. A discussion that does not exist is reported without an identifier and with no threads.
+     *
+     * @param login   login of the signed-in user
+     * @param groupId group identifier
+     * @param page    zero-based page index
+     * @param size    page size, 1 to 100
+     * @return the discussion of the group
+     * @throws cz.osu.sportmeet.common.application.InvalidInputException if the paging is invalid
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionUserInactiveException if the account is
+     *         not active
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionGroupNotFoundException if the group is
+     *         unavailable to the user
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedException if the user is not
+     *         a member of a public group
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    GroupDiscussion getGroupDiscussion(String login, Long groupId, int page, int size);
+
+    /**
+     * Returns one page of one level of the comment tree of a thread of a group, in the same way as
+     * {@link #listComments} does for an event.
+     *
+     * @param login    login of the signed-in user
+     * @param groupId  group identifier
+     * @param threadId thread of the discussion of the group
+     * @param parentId comment whose direct replies are requested, or null for the top-level comments
+     * @param cursor   cursor returned with the previous page, or null or blank for the first page
+     * @param size     page size, 1 to 100
+     * @return the page of comments
+     * @throws cz.osu.sportmeet.common.application.InvalidInputException if the size or the cursor is invalid
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionUserInactiveException if the account is
+     *         not active
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionGroupNotFoundException if the group is
+     *         unavailable to the user
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedException if the user is not
+     *         a member of a public group
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException if the discussion
+     *         of the group has no such valid thread
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException if the thread has
+     *         no such valid parent comment
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    CommentPage listGroupComments(String login, Long groupId, Long threadId, @Nullable Long parentId,
+                                  @Nullable String cursor, int size);
+
+    /**
      * Founds a thread in the discussion of an event. The thread has no comment yet and its title does not have to
      * be unique. The checks run in this order: access, title, discussion.
      *
@@ -94,6 +144,29 @@ public interface DiscussionFacade
      * @since 0.1.0
      */
     ThreadSummary createThread(String login, Long groupId, Long eventId, @Nullable String title);
+
+    /**
+     * Founds a thread in the discussion of a group. The thread has no comment yet and its title does not have to
+     * be unique. The checks run in this order: access, title, discussion.
+     *
+     * @param login   login of the signed-in user, who becomes the author
+     * @param groupId group identifier
+     * @param title   submitted title, or null when it was not sent
+     * @return the new thread
+     * @throws cz.osu.sportmeet.common.application.InvalidInputException if the title is missing, blank, too long or
+     *         contains control characters
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionUserInactiveException if the account is
+     *         not active
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionGroupNotFoundException if the group is
+     *         unavailable to the user
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedException if the user is not
+     *         a member of a public group
+     * @throws cz.osu.sportmeet.discussion.application.exception.DiscussionNotFoundException if the group has no
+     *         valid discussion
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    ThreadSummary createGroupThread(String login, Long groupId, @Nullable String title);
 
     /**
      * Adds a top-level comment, i.e. not a reply, to a thread of the discussion of an event. The same text may be

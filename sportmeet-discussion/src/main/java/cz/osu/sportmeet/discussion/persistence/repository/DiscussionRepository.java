@@ -22,4 +22,14 @@ public interface DiscussionRepository extends JpaRepository<Discussion, Long>
      * @return valid discussions of the event
      */
     List<Discussion> findByEventIdAndGroupIdIsNullAndValidTrue(Long eventId);
+
+    /**
+     * Finds the valid discussions of a group. More than one result means inconsistent data.
+     *
+     * @param groupId group identifier
+     * @return valid discussions of the group, without the discussions of its events
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    List<Discussion> findByGroupIdAndEventIdIsNullAndValidTrue(Long groupId);
 }
