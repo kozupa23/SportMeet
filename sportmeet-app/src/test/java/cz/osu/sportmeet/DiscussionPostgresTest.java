@@ -7,11 +7,14 @@ import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException;
 import cz.osu.sportmeet.event.application.EventFacade;
 import cz.osu.sportmeet.event.application.dto.CreateEventInput;
+import cz.osu.sportmeet.group.application.GroupFacade;
+import cz.osu.sportmeet.group.application.dto.CreateGroupInput;
 import cz.osu.sportmeet.group.domain.GroupVisibility;
 import cz.osu.sportmeet.group.persistence.entity.Group;
 import cz.osu.sportmeet.group.persistence.repository.GroupRepository;
 import cz.osu.sportmeet.support.DiscussionTestData;
 import cz.osu.sportmeet.support.HttpTestSupport;
+import cz.osu.sportmeet.support.SseTestClient;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -43,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -71,6 +76,7 @@ class DiscussionPostgresTest
 {
     private static final OffsetDateTime CREATED_AT = OffsetDateTime.parse("2026-12-20T18:00:00.123456Z");
     private static final int THREADS = 8;
+    private static final Duration DELIVERY = Duration.ofSeconds(10);
 
     @Container
     @ServiceConnection
@@ -93,6 +99,9 @@ class DiscussionPostgresTest
 
     @Autowired
     private EventFacade eventFacade;
+
+    @Autowired
+    private GroupFacade groupFacade;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -155,6 +164,82 @@ class DiscussionPostgresTest
     }
 
     /**
+     * The rule also holds when several transactions create the discussion of the same group at once.
+     */
+    @Test
+    void concurrentDiscussionsOfAGroupLeaveOne()
+    {
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Long>> attempts = new ArrayList<>();
+        // Closing the executor waits until every attempt has finished.
+        try (ExecutorService executor = Executors.newFixedThreadPool(THREADS))
+        {
+            for (int i = 0; i < THREADS; i++)
+            {
+                attempts.add(executor.submit(() ->
+                {
+                    start.await();
+
+                    return data.groupDiscussion(groupId, authorId);
+                }));
+            }
+            start.countDown();
+        }
+
+        List<Future<Long>> refused =
+                attempts.stream().filter(attempt -> attempt.state() == Future.State.FAILED).toList();
+        assertThat(refused).hasSize(THREADS - 1).allSatisfy(attempt -> assertThat(attempt.exceptionNow())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uq_t_discussion_group"));
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM T_DISCUSSION WHERE GROUP_ID = ?",
+                Integer.class, groupId)).isEqualTo(1);
+    }
+
+    /**
+     * Reading the discussion of a group relies on a member having one active membership; an ended one does not count.
+     */
+    @Test
+    void userHasAtMostOneActiveMembershipOfAGroup()
+    {
+        long memberId = data.user("Member");
+        data.addMembership(groupId, memberId, "MEMBER");
+
+        assertThatThrownBy(() -> data.addMembership(groupId, memberId, "MEMBER"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uq_t_group_membership_active");
+
+        data.endMembership(groupId, memberId);
+
+        assertThatCode(() -> data.addMembership(groupId, memberId, "MEMBER")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void threadBelongsToAnExistingDiscussion()
+    {
+        assertThatThrownBy(() -> data.thread(Long.MAX_VALUE, authorId, "Thread", CREATED_AT))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_t_discussion_thread_discussion");
+    }
+
+    /**
+     * Pages of threads, comments and replies are read in the order of these indexes.
+     */
+    @Test
+    void readingIsSupportedByIndexes()
+    {
+        List<String> indexes = jdbcTemplate.queryForList("SELECT indexdef FROM pg_indexes WHERE tablename IN "
+                + "('t_discussion_thread', 't_discussion_comment')", String.class);
+
+        assertThat(indexes)
+                .anySatisfy(index -> assertThat(index)
+                        .contains("ix_t_discussion_thread_discussion", "(discussion_id, created_at, id)"))
+                .anySatisfy(index -> assertThat(index)
+                        .contains("ix_t_discussion_comment_thread", "(thread_id, created_at, id)"))
+                .anySatisfy(index -> assertThat(index)
+                        .contains("ix_t_discussion_comment_parent", "(parent_id, created_at, id)"));
+    }
+
+    /**
      * A discussion has exactly one owner and a reply stays in the thread of its parent.
      */
     @Test
@@ -181,6 +266,22 @@ class DiscussionPostgresTest
     }
 
     /**
+     * The application rejects a blank text earlier, so only a direct insert reaches the constraint.
+     */
+    @Test
+    void blankCommentIsRefusedByTheDatabase()
+    {
+        long threadId = data.thread(data.groupDiscussion(groupId, authorId), authorId, "Thread", CREATED_AT);
+
+        for (String blank : List.of("", "   "))
+        {
+            assertThatThrownBy(() -> data.comment(threadId, null, authorId, blank, CREATED_AT))
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .hasMessageContaining("ck_t_discussion_comment_content");
+        }
+    }
+
+    /**
      * Comments created at the same microsecond are paged by identifier without gaps or repetitions.
      */
     @Test
@@ -203,6 +304,31 @@ class DiscussionPostgresTest
         assertThat(ids(second)).containsExactlyElementsOf(newestFirst.subList(2, 4));
         assertThat(ids(third)).containsExactlyElementsOf(newestFirst.subList(4, 5));
         assertThat(third.nextCursor()).isNull();
+    }
+
+    /**
+     * The comments of a group are paged in the same way, top-level comments as well as replies.
+     */
+    @Test
+    void cursorPagingWorksForTheDiscussionOfAGroup()
+    {
+        long threadId = data.thread(data.groupDiscussion(groupId, authorId), authorId, "Thread", CREATED_AT);
+        List<Long> commentsNewestFirst = new ArrayList<>();
+        List<Long> repliesNewestFirst = new ArrayList<>();
+        for (int i = 0; i < 5; i++)
+        {
+            commentsNewestFirst.addFirst(data.comment(threadId, null, authorId, "Comment " + i, CREATED_AT));
+        }
+        long parentId = commentsNewestFirst.getLast();
+        for (int i = 0; i < 3; i++)
+        {
+            repliesNewestFirst.addFirst(data.comment(threadId, parentId, authorId, "Reply " + i, CREATED_AT));
+        }
+
+        assertThat(discussionFacade.getGroupDiscussion(authorLogin(), groupId, 0, 20).threads().content())
+                .extracting(ThreadSummary::id).containsExactly(threadId);
+        assertThat(idsOfAllGroupPages(threadId, null)).containsExactlyElementsOf(commentsNewestFirst);
+        assertThat(idsOfAllGroupPages(threadId, parentId)).containsExactlyElementsOf(repliesNewestFirst);
     }
 
     /**
@@ -272,6 +398,48 @@ class DiscussionPostgresTest
                 "SELECT COUNT(*) FROM T_DISCUSSION_THREAD WHERE DISCUSSION_ID = ?", Integer.class, discussionId))
                 .isEqualTo(THREADS);
         assertThat(groupVersion()).isEqualTo(versionBefore);
+    }
+
+    /**
+     * Parallel attempts in the discussion of one group all succeed, each with its own thread, and the group row
+     * keeps its version.
+     */
+    @Test
+    void concurrentThreadsOfAGroupAreAllCreated() throws Exception
+    {
+        String login = authorLogin();
+        long createdGroupId = groupFacade.createGroup(login, new CreateGroupInput("Volejbal", null, null)).id();
+        String versionOfGroup = "SELECT VERSION FROM T_GROUP WHERE ID = ?";
+        Long versionBefore = jdbcTemplate.queryForObject(versionOfGroup, Long.class, createdGroupId);
+
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<ThreadSummary>> attempts = new ArrayList<>();
+        // Closing the executor waits until every attempt has finished.
+        try (ExecutorService executor = Executors.newFixedThreadPool(THREADS))
+        {
+            for (int i = 0; i < THREADS; i++)
+            {
+                attempts.add(executor.submit(() ->
+                {
+                    start.await();
+
+                    return discussionFacade.createGroupThread(login, createdGroupId, "Vybavení");
+                }));
+            }
+            start.countDown();
+        }
+
+        List<Long> threadIds = new ArrayList<>();
+        for (Future<ThreadSummary> attempt : attempts)
+        {
+            // Fails the test with the cause when the attempt threw.
+            threadIds.add(attempt.get().id());
+        }
+
+        assertThat(threadIds).hasSize(THREADS).doesNotHaveDuplicates();
+        assertThat(jdbcTemplate.queryForList("SELECT ID FROM T_DISCUSSION_THREAD WHERE DISCUSSION_ID = ?",
+                Long.class, data.discussionOfGroup(createdGroupId))).containsExactlyInAnyOrderElementsOf(threadIds);
+        assertThat(jdbcTemplate.queryForObject(versionOfGroup, Long.class, createdGroupId)).isEqualTo(versionBefore);
     }
 
     /**
@@ -375,6 +543,134 @@ class DiscussionPostgresTest
     }
 
     /**
+     * Parallel top-level comments and then parallel replies to one of them, all in a thread of the group. Each is
+     * stored once and in its place, and neither the group, the thread nor the parent changes.
+     */
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void concurrentContributionsToAGroupAreAllStoredInTheirPlace() throws Exception
+    {
+        long threadId = data.thread(data.groupDiscussion(groupId, authorId), authorId, "Thread", CREATED_AT);
+        String login = authorLogin();
+        Long versionBefore = groupVersion();
+
+        List<Long> roots = storeAtOnce(() ->
+                discussionFacade.createGroupComment(login, groupId, threadId, "Same text"));
+        long parentId = roots.getFirst();
+        Map<String, Object> parentBefore = commentRow(parentId);
+        List<Long> replies = storeAtOnce(() ->
+                discussionFacade.createGroupReply(login, groupId, threadId, parentId, "Same text"));
+
+        assertThat(roots).hasSize(THREADS).doesNotHaveDuplicates();
+        assertThat(replies).hasSize(THREADS).doesNotHaveDuplicates();
+        assertThat(idsOfAllGroupPages(threadId, null)).containsExactlyInAnyOrderElementsOf(roots);
+        assertThat(idsOfAllGroupPages(threadId, parentId)).containsExactlyInAnyOrderElementsOf(replies);
+        assertThat(commentRow(parentId)).isEqualTo(parentBefore);
+        assertThat(groupVersion()).isEqualTo(versionBefore);
+        assertThat(jdbcTemplate.queryForObject("SELECT VERSION FROM T_DISCUSSION_THREAD WHERE ID = ?",
+                Long.class, threadId)).isZero();
+    }
+
+    /**
+     * The message carries the same comment as the list, including the microseconds that PostgreSQL keeps. Whoever
+     * loses the membership receives nothing more.
+     */
+    @Test
+    @Timeout(60)
+    void storedCommentsAreDeliveredToMembersOnly() throws Exception
+    {
+        long threadId = data.thread(data.eventDiscussion(eventId, authorId), authorId, "Thread", CREATED_AT);
+        String login = authorLogin();
+        HttpTestSupport http = new HttpTestSupport(port, mapper);
+        try (HttpClient member = HttpTestSupport.newClient())
+        {
+            long memberId = registerMember(http, member);
+            try (SseTestClient stream = SseTestClient.open(member, port, discussionPath() + "/stream", mapper))
+            {
+                discussionFacade.createComment(login, groupId, eventId, threadId, "For members");
+
+                assertThat(stream.next(DELIVERY).data().get("comment")).isEqualTo(
+                        ok(http, member, discussionPath() + "/threads/" + threadId + "/comments")
+                                .get("content").get(0));
+
+                data.endMembership(groupId, memberId);
+                discussionFacade.createComment(login, groupId, eventId, threadId, "No longer for the reader");
+
+                assertThat(stream.awaitEnd(DELIVERY)).isEmpty();
+            }
+        }
+    }
+
+    /**
+     * Parallel comments and replies of two authors in two threads arrive once each and with their own place and
+     * author.
+     */
+    @Test
+    @Timeout(60)
+    void concurrentCommentsAreEachDeliveredOnce() throws Exception
+    {
+        long discussionId = data.eventDiscussion(eventId, authorId);
+        List<Long> threadIds = List.of(data.thread(discussionId, authorId, "First", CREATED_AT),
+                data.thread(discussionId, authorId, "Second", CREATED_AT));
+        List<Long> parentIds = threadIds.stream()
+                .map(threadId -> data.comment(threadId, null, authorId, "Parent", CREATED_AT)).toList();
+        HttpTestSupport http = new HttpTestSupport(port, mapper);
+        try (HttpClient member = HttpTestSupport.newClient())
+        {
+            long memberId = registerMember(http, member);
+            List<String> logins = List.of(authorLogin(), login(memberId));
+            try (SseTestClient stream = SseTestClient.open(member, port, discussionPath() + "/stream", mapper))
+            {
+                CountDownLatch start = new CountDownLatch(1);
+                List<Future<CommentView>> attempts = new ArrayList<>();
+                try (ExecutorService executor = Executors.newFixedThreadPool(THREADS))
+                {
+                    for (int i = 0; i < THREADS; i++)
+                    {
+                        String login = logins.get(i % 2);
+                        int place = i / 2 % 2;
+                        boolean reply = i >= THREADS / 2;
+                        attempts.add(executor.submit(() ->
+                        {
+                            start.await();
+
+                            return reply
+                                    ? discussionFacade.createReply(login, groupId, eventId, threadIds.get(place),
+                                            parentIds.get(place), "Same text")
+                                    : discussionFacade.createComment(login, groupId, eventId, threadIds.get(place),
+                                            "Same text");
+                        }));
+                    }
+                    start.countDown();
+                }
+                List<Long> created = new ArrayList<>();
+                for (Future<CommentView> attempt : attempts)
+                {
+                    created.add(attempt.get().id());
+                }
+
+                List<Long> delivered = new ArrayList<>();
+                for (int i = 0; i < THREADS; i++)
+                {
+                    JsonNode comment = stream.next(DELIVERY).data().get("comment");
+                    long id = comment.get("id").asLong();
+                    delivered.add(id);
+                    assertThat(commentRow(id)).containsEntry("thread_id", comment.get("threadId").asLong())
+                            .containsEntry("parent_id", comment.get("parentId").isNull()
+                                    ? null : comment.get("parentId").asLong())
+                            .containsEntry("author_id", comment.get("author").get("id").asLong());
+                }
+                assertThat(delivered).containsExactlyInAnyOrderElementsOf(created).doesNotHaveDuplicates();
+
+                // Anything delivered twice would arrive before the end of the stream.
+                data.endMembership(groupId, memberId);
+                discussionFacade.createComment(logins.getFirst(), groupId, eventId, threadIds.getFirst(), "Last");
+                assertThat(stream.awaitEnd(DELIVERY)).isEmpty();
+            }
+        }
+    }
+
+    /**
      * A reply waits for a running invalidation of its parent and is then refused. Without the lock it would read
      * the still valid parent and be stored, because the foreign key does not look at the validity.
      */
@@ -404,6 +700,38 @@ class DiscussionPostgresTest
         }
 
         assertThat(replyCount(parentId)).isZero();
+    }
+
+    /**
+     * The same holds in a group: the reply waits for the invalidation and is then refused, not stored elsewhere.
+     */
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void replyInAGroupIsRefusedWhenItsParentIsBeingInvalidated() throws Exception
+    {
+        long threadId = data.thread(data.groupDiscussion(groupId, authorId), authorId, "Thread", CREATED_AT);
+        long parentId = data.comment(threadId, null, authorId, "Parent", CREATED_AT);
+        String login = authorLogin();
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor())
+        {
+            Future<CommentView> reply = new TransactionTemplate(transactionManager).execute(status ->
+            {
+                jdbcTemplate.update("UPDATE T_DISCUSSION_COMMENT SET VALID = FALSE WHERE ID = ?", parentId);
+                Future<CommentView> attempt = executor.submit(() ->
+                        discussionFacade.createGroupReply(login, groupId, threadId, parentId, "Reply"));
+                awaitLockWaitOrEnd(attempt);
+                assertThat(attempt.isDone()).as("the reply must wait for the invalidation").isFalse();
+
+                return attempt;
+            });
+
+            assertThatThrownBy(() -> Objects.requireNonNull(reply).get())
+                    .hasCauseInstanceOf(DiscussionCommentNotFoundException.class);
+        }
+
+        assertThat(jdbcTemplate.queryForList("SELECT ID FROM T_DISCUSSION_COMMENT WHERE THREAD_ID = ?", Long.class,
+                threadId)).containsExactly(parentId);
     }
 
     /**
@@ -521,6 +849,85 @@ class DiscussionPostgresTest
     }
 
     /**
+     * A group created by the application gets one valid discussion and the database refuses a second one.
+     */
+    @Test
+    void groupCreatedByTheApplicationHasOneDiscussion()
+    {
+        long createdGroupId =
+                groupFacade.createGroup(authorLogin(), new CreateGroupInput("Volejbal", null, null)).id();
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM T_DISCUSSION WHERE GROUP_ID = ? AND EVENT_ID IS NULL AND VALID = TRUE",
+                Integer.class, createdGroupId)).isEqualTo(1);
+        assertThatThrownBy(() -> data.groupDiscussion(createdGroupId, authorId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uq_t_discussion_group");
+    }
+
+    /**
+     * A real constraint violation while the discussion is inserted rolls the group and its owner back as well.
+     */
+    @Test
+    void failedDiscussionInsertRollsBackTheGroup()
+    {
+        String login = authorLogin();
+        String name = "Rollback " + UUID.randomUUID();
+        String membershipsOfAuthor = "SELECT COUNT(*) FROM T_GROUP_MEMBERSHIP WHERE USER_ID = ?";
+        Integer membershipsBefore = jdbcTemplate.queryForObject(membershipsOfAuthor, Integer.class, authorId);
+        // NOT VALID skips the existing rows, so only new group discussions are refused.
+        jdbcTemplate.execute("ALTER TABLE T_DISCUSSION "
+                + "ADD CONSTRAINT CK_TEST_NO_GROUP_DISCUSSION CHECK (GROUP_ID IS NULL) NOT VALID");
+        try
+        {
+            assertThatThrownBy(() -> groupFacade.createGroup(login, new CreateGroupInput(name, null, null)))
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .hasMessageContaining("ck_test_no_group_discussion");
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM T_GROUP WHERE NAME = ?", Integer.class, name)).isZero();
+            assertThat(jdbcTemplate.queryForObject(membershipsOfAuthor, Integer.class, authorId))
+                    .isEqualTo(membershipsBefore);
+        }
+        finally
+        {
+            jdbcTemplate.execute("ALTER TABLE T_DISCUSSION DROP CONSTRAINT CK_TEST_NO_GROUP_DISCUSSION");
+        }
+    }
+
+    /**
+     * Stores comments from several threads released at the same moment and returns their identifiers.
+     */
+    private static List<Long> storeAtOnce(Callable<CommentView> contribution) throws Exception
+    {
+        CountDownLatch ready = new CountDownLatch(THREADS);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<CommentView>> attempts = new ArrayList<>();
+        try (ExecutorService executor = Executors.newFixedThreadPool(THREADS))
+        {
+            for (int i = 0; i < THREADS; i++)
+            {
+                attempts.add(executor.submit(() ->
+                {
+                    ready.countDown();
+                    start.await();
+
+                    return contribution.call();
+                }));
+            }
+            ready.await();
+            start.countDown();
+        }
+
+        List<Long> ids = new ArrayList<>();
+        for (Future<CommentView> attempt : attempts)
+        {
+            ids.add(attempt.get().id());
+        }
+
+        return ids;
+    }
+
+    /**
      * Waits until some statement of this test database waits for a lock, or until the attempt ends without waiting.
      */
     private void awaitLockWaitOrEnd(Future<?> attempt)
@@ -554,8 +961,28 @@ class DiscussionPostgresTest
 
     private String authorLogin()
     {
+        return login(authorId);
+    }
+
+    private String login(long userId)
+    {
         return Objects.requireNonNull(jdbcTemplate.queryForObject(
-                "SELECT LOGIN FROM T_USER WHERE ID = ?", String.class, authorId));
+                "SELECT LOGIN FROM T_USER WHERE ID = ?", String.class, userId));
+    }
+
+    private long registerMember(HttpTestSupport http, HttpClient client) throws Exception
+    {
+        String login = HttpTestSupport.uniqueLogin("member");
+        http.registerAndLogin(client, login);
+        long memberId = data.userId(login);
+        data.addMembership(groupId, memberId, "MEMBER");
+
+        return memberId;
+    }
+
+    private String discussionPath()
+    {
+        return "/api/v1/groups/" + groupId + "/events/" + eventId + "/discussion";
     }
 
     private @Nullable Long groupVersion()
@@ -579,6 +1006,23 @@ class DiscussionPostgresTest
     private CommentPage comments(String login, long threadId, @Nullable String cursor)
     {
         return discussionFacade.listComments(login, groupId, eventId, threadId, null, cursor, 2);
+    }
+
+    /**
+     * Follows the cursors to the last page of one level of the comments of the group.
+     */
+    private List<Long> idsOfAllGroupPages(long threadId, @Nullable Long parentId)
+    {
+        String login = authorLogin();
+        CommentPage page = discussionFacade.listGroupComments(login, groupId, threadId, parentId, null, 2);
+        List<Long> ids = new ArrayList<>(ids(page));
+        while (page.nextCursor() != null)
+        {
+            page = discussionFacade.listGroupComments(login, groupId, threadId, parentId, page.nextCursor(), 2);
+            ids.addAll(ids(page));
+        }
+
+        return ids;
     }
 
     private static List<Long> ids(CommentPage page)

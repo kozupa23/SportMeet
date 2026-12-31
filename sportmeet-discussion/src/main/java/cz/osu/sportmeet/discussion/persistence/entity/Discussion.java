@@ -66,6 +66,26 @@ public class Discussion implements MainDatabaseEntity
     }
 
     /**
+     * Creates the valid discussion of a group.
+     *
+     * @param groupId   owning group
+     * @param creatorId identifier of the user who created the discussion
+     * @param createdAt creation time
+     * @return new, not yet persisted discussion
+     * @author Radek Smiga
+     * @since 0.1.0
+     */
+    public static Discussion forGroup(Long groupId, Long creatorId, OffsetDateTime createdAt)
+    {
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
+        Preconditions.checkNotNull(creatorId, "creatorId must not be null");
+        Preconditions.checkNotNull(createdAt, "createdAt must not be null");
+
+        return new Discussion(groupId, null,
+                DataInfo.forCreation(createdAt, creatorId, DataInfoObjectType.USER));
+    }
+
+    /**
      * Creates the valid discussion of an event.
      *
      * @param eventId   owning event

@@ -6,6 +6,7 @@ import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFou
 import cz.osu.sportmeet.discussion.application.exception.DiscussionEventNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionGroupNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionNotFoundException;
+import cz.osu.sportmeet.discussion.application.exception.DiscussionSignedOutException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionUserInactiveException;
 import org.jspecify.annotations.NullMarked;
@@ -38,6 +39,15 @@ class DiscussionExceptionHandlerTest
     {
         assertProblem(handler.inactiveUser(new DiscussionUserInactiveException()), HttpStatus.FORBIDDEN,
                 "User account not active", "The user account is not active.");
+    }
+
+    @Test
+    void endedSignInLooksLikeAMissingOne()
+    {
+        ResponseEntity<Void> response = handler.signedOut(new DiscussionSignedOutException());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody()).isNull();
     }
 
     @Test

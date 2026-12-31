@@ -254,8 +254,7 @@ class EventDiscussionCommentsHttpTest
             long otherEventId = data.event(f.groupId(), f.ownerId(), "Match");
             long otherEventThread = data.thread(data.eventDiscussion(otherEventId, f.ownerId()), f.ownerId(),
                     "Other event", CREATED);
-            long groupThread = data.thread(data.groupDiscussion(f.groupId(), f.ownerId()), f.ownerId(), "Group",
-                    CREATED);
+            long groupThread = data.thread(data.discussionOfGroup(f.groupId()), f.ownerId(), "Group", CREATED);
             long invalidThread = data.thread(f.discussionId(), f.ownerId(), "Invalid", CREATED);
             jdbcTemplate.update("UPDATE T_DISCUSSION_THREAD SET VALID = FALSE WHERE ID = ?", invalidThread);
 

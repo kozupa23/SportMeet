@@ -5,6 +5,7 @@ import cz.osu.sportmeet.common.application.InvalidInputException;
 import cz.osu.sportmeet.common.application.PageResult;
 import cz.osu.sportmeet.common.application.TextInput;
 import cz.osu.sportmeet.common.persistence.DataInfoObjectType;
+import cz.osu.sportmeet.group.api.lifecycle.GroupCreated;
 import cz.osu.sportmeet.group.application.dto.AddMemberInput;
 import cz.osu.sportmeet.group.application.dto.CreateGroupInput;
 import cz.osu.sportmeet.group.application.dto.CreatedGroup;
@@ -31,6 +32,7 @@ import cz.osu.sportmeet.user.api.lookup.UserLookupFacade;
 import cz.osu.sportmeet.user.api.lookup.UserSummary;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
@@ -88,6 +90,7 @@ public class GroupFacadeImpl implements GroupFacade
     private final GroupValidator groupValidator;
     private final GroupAccess groupAccess;
     private final UserLookupFacade userLookupFacade;
+    private final ApplicationEventPublisher events;
 
     /**
      * Initializes the facade with its required dependencies.
@@ -97,9 +100,11 @@ public class GroupFacadeImpl implements GroupFacade
      * @param groupValidator       validator and normalizer of group data
      * @param groupAccess          resolver of the acting user and their role in a group
      * @param userLookupFacade     user-module contract providing members' identification
+     * @param events               publisher telling other modules about new groups
      */
     public GroupFacadeImpl(GroupRepository groupRepository, MembershipRepository membershipRepository,
-                           GroupValidator groupValidator, GroupAccess groupAccess, UserLookupFacade userLookupFacade)
+                           GroupValidator groupValidator, GroupAccess groupAccess, UserLookupFacade userLookupFacade,
+                           ApplicationEventPublisher events)
     {
         this.groupRepository = Preconditions.checkNotNull(groupRepository, "groupRepository must not be null");
         this.membershipRepository = Preconditions.checkNotNull(
@@ -107,6 +112,7 @@ public class GroupFacadeImpl implements GroupFacade
         this.groupValidator = Preconditions.checkNotNull(groupValidator, "groupValidator must not be null");
         this.groupAccess = Preconditions.checkNotNull(groupAccess, "groupAccess must not be null");
         this.userLookupFacade = Preconditions.checkNotNull(userLookupFacade, "userLookupFacade must not be null");
+        this.events = Preconditions.checkNotNull(events, "events must not be null");
     }
 
     /**
@@ -132,6 +138,8 @@ public class GroupFacadeImpl implements GroupFacade
         Group group = groupRepository.save(Group.create(name, description, visibility, creatorId, createdAt));
         // If this fails, the surrounding transaction also rolls back the group: no group without an owner.
         membershipRepository.save(Membership.owner(group.getId(), creatorId, createdAt));
+        // Published last: a listener finds the whole group, and its failure cancels the group as well.
+        events.publishEvent(new GroupCreated(group.getId(), creatorId, createdAt));
 
         return new CreatedGroup(group.getId(), group.getName(), group.getDescription(), group.getVisibility());
     }
