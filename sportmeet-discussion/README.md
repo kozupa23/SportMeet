@@ -4,7 +4,7 @@
 
 `sportmeet-discussion` vlastní diskuze, jejich vlákna a komentáře. Aktuální implementace pokrývá **čtení diskuze u sportovní akce** (US-07-01), **zakládání vláken** (US-07-02), **přidávání komentářů** (US-07-03), **odpovídání na ně** (US-07-04) a **nové komentáře v reálném čase** (US-07-05): člen skupiny vidí vlákna, komentáře a odpovědi k danému termínu, může založit nové vlákno, napsat do něj komentář, odpovědět na komentář nebo na jinou odpověď a v otevřené diskuzi vidí nové příspěvky bez obnovení stránky. Jde o organizační domluvu pod akcí, ne o plnohodnotný chat.
 
-Druhým druhem je **diskuze skupiny** pro témata, která se netýkají konkrétní akce. Člen v ní zatím může jen **založit vlákno** (US-07-07); čtení (US-07-06) a komentáře (US-07-08) teprve přijdou. Diskuze akce vzniká spolu s akcí, diskuze skupiny spolu se skupinou.
+Druhým druhem je **diskuze skupiny** pro témata, která se netýkají konkrétní akce. Člen ji může **číst** (US-07-06) a **založit v ní vlákno** (US-07-07); přidávání komentářů (US-07-08) a živé aktualizace (US-07-09) teprve přijdou. Diskuze akce vzniká spolu s akcí, diskuze skupiny spolu se skupinou.
 
 Skupiny, akce a uživatele modul nevlastní a ptá se na ně jen přes veřejné kontrakty jejich modulů. Autentizaci session zajišťuje `sportmeet-app`.
 
@@ -20,7 +20,7 @@ src/
 │   │   └── dto/                    # CreateThreadRequest, CreateCommentRequest, EventDiscussionResponse, …
 │   ├── application/                # DiscussionFacade(Impl), EventDiscussionAccess, GroupDiscussionAccess,
 │   │   │                           # EventDiscussionCreator, GroupDiscussionCreator, ThreadTitle, CommentContent, CommentCursor
-│   │   ├── dto/                    # EventDiscussion, EventWriteAccess, ThreadSummary, CommentView, CommentPage
+│   │   ├── dto/                    # EventDiscussion, GroupDiscussion, EventWriteAccess, ThreadSummary, CommentView, CommentPage
 │   │   ├── realtime/               # CommentCreated, DiscussionStreams a jejich vlákna
 │   │   └── exception/              # Aplikační výjimky
 │   └── persistence/
@@ -50,6 +50,8 @@ Entity na sebe neodkazují přes JPA vazby, drží jen ID, takže nehrozí necht
 | `POST` | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads` | Založení vlákna (`title`), `201` s `Location` |
 | `POST` | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments` | Přidání samostatného komentáře (`content`), `201` |
 | `POST` | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments/{commentId}/replies` | Odpověď na komentář `commentId` (`content`), `201` |
+| `GET` | `/api/v1/groups/{groupId}/discussion` | Diskuze skupiny a stránka vláken (`page`, `size`) |
+| `GET` | `/api/v1/groups/{groupId}/discussion/threads/{threadId}/comments` | Jedna úroveň komentářů vlákna skupiny (`parentId`, `cursor`, `size`) |
 | `POST` | `/api/v1/groups/{groupId}/discussion/threads` | Založení vlákna v diskuzi skupiny (`title`), `201` s `Location` |
 
 Všechny vyžadují přihlášení (session cookie `SESSION`). CSRF token potřebují jen `POST`. `size` je 1–100, výchozí 20. Příklady odpovědí, chybové stavy a pokyny pro frontend jsou v [REST API dokumentaci](../docs/REST_API.md) (sekce 16 a 17), strojový kontrakt v [OpenAPI specifikaci](../docs/openapi.yaml).
@@ -72,9 +74,18 @@ Vlákno se pak hledá vždy spolu s ID diskuze této akce a rodičovský koment�
 
 ### Diskuze skupiny
 
-Právo zakládat vlákna v diskuzi skupiny má vlastní třídu `application.GroupDiscussionAccess` (`requireWriteAccess(login, groupId)`). Ověří aktivní účet a aktuální členství se stejnými výsledky jako první dva kroky tabulky výše; akce se neúčastní. Oddělená je schválně: až účast `GOING` přidá právo k diskuzi akce (UC-06), k diskuzi skupiny ho dát nesmí. Použijí ji i komentáře skupinové diskuze (US-07-08).
+Pravidla diskuze skupiny mají vlastní třídu `application.GroupDiscussionAccess`: čtení volá `requireReadAccess(login, groupId)`, založení vlákna `requireWriteAccess(login, groupId)`. Obě ověří aktivní účet a aktuální členství se stejnými výsledky jako první dva kroky tabulky výše; akce se neúčastní. Oddělená je schválně: až účast `GOING` přidá právo k diskuzi akce (UC-06), k diskuzi skupiny ho dát nesmí. Použijí ji i komentáře (US-07-08) a živé aktualizace (US-07-09) skupinové diskuze.
 
-`DiscussionFacade.createGroupThread` pak najde diskuzi podle ID skupiny z adresy a vlákno uloží stejným kódem jako u akce. ID diskuze od klienta se nepřijímá.
+Akce a skupina mají ve fasádě **oddělené metody**, aby z volání bylo vždy vidět, o kterou diskuzi jde. Jedna metoda s nepovinným `eventId` by při jeho vynechání tiše otevřela jinou diskuzi. Společné je až to, co přijde po kontrole přístupu a nalezení diskuze:
+
+| Krok | Akce | Skupina |
+|---|---|---|
+| Přístup | `EventDiscussionAccess` | `GroupDiscussionAccess` |
+| Diskuze | `findEventDiscussion` | `findGroupDiscussion` |
+| Vlákno uvnitř diskuze | `requireEventThread` | `requireGroupThread` |
+| Načtení vláken a komentářů, uložení vlákna | `threadPage`, `commentPage`, `storeThread` | stejné metody |
+
+Diskuze skupiny se hledá jen podle ID skupiny z adresy a s prázdným `EVENT_ID`. ID diskuze od klienta se nepřijímá.
 
 ## Přidání komentáře
 
@@ -123,16 +134,17 @@ Modul `event` po uložení nové akce zveřejní událost `EventCreated` a `appl
 
 - Listener je obyčejný synchronní `@EventListener`, takže běží ve **stejné transakci** jako vytvoření akce nebo skupiny (`Propagation.MANDATORY`; bez transakce skončí chybou). Když diskuzi nejde uložit, vrátí se zpět i akce nebo skupina.
 - `@TransactionalEventListener` se nehodí: ve výchozím nastavení běží až po commitu, kdy už je akce nebo skupina uložená a selhání by ji nechalo bez diskuze.
-- Akce a skupiny vytvořené dřív diskuzi nedostanou (žádná migrace je nedoplňuje, aplikace zatím není nikde nasazená). Čtení u takové akce vrací `discussionId: null`, založení vlákna `404 Discussion not found` a přidání komentáře nebo odpovědi `404 Thread not found`. Založení vlákna v takové skupině vrátí také `404 Discussion not found`. **Před prvním nasazením s daty je potřeba diskuze doplnit migrací.**
-- Jiný způsob vzniku diskuze se přidávat nemá, ani při čtení diskuze skupiny (US-07-06).
+- Akce a skupiny vytvořené dřív diskuzi nedostanou (žádná migrace je nedoplňuje, aplikace zatím není nikde nasazená). Čtení u takové akce vrací `discussionId: null`, založení vlákna `404 Discussion not found` a přidání komentáře nebo odpovědi `404 Thread not found`. U takové skupiny je to stejné: diskuze se vrátí s `discussionId: null`, založení vlákna skončí `404 Discussion not found` a čtení komentářů `404 Thread not found`. **Před prvním nasazením s daty je potřeba diskuze doplnit migrací.**
+- Jiný způsob vzniku diskuze se přidávat nemá. Čtení nic nezakládá, ani u akce, ani u skupiny.
 
 ## Předběžná rozhodnutí
 
-Body označené „předběžné“ jsou v Jiře otevřená rozhodnutí (**KAN-481**) a tým je má potvrdit. Do té doby podle DoD nelze KAN-455 (oprávnění ke čtení) označit za kompletně hotový. Totéž platí pro zakládání vláken (US-07-02), přidávání komentářů (US-07-03) a odpovědi (US-07-04): kromě těchto rozhodnutí jim chybí přístup přes účast `GOING`, která vznikne až s UC-06.
+Body označené „předběžné“ jsou v Jiře otevřená rozhodnutí (**KAN-481**) a tým je má potvrdit. Do té doby podle DoD nelze KAN-455 (oprávnění ke čtení) označit za kompletně hotový. Totéž platí pro zakládání vláken (US-07-02), přidávání komentářů (US-07-03) a odpovědi (US-07-04): kromě těchto rozhodnutí jim chybí přístup přes účast `GOING`, která vznikne až s UC-06. U diskuze skupiny čeká na potvrzení, kdo ji smí číst (OD-07-01, KAN-582).
 
 | Číslo | Téma | Současné chování | Stav |
 |---|---|---|---|
-| OD-07-02 | Kdo smí číst a psát | Jen aktivní členové skupiny; `PUBLIC` přístup nedává | předběžné |
+| OD-07-01 | Kdo smí číst diskuzi skupiny | Jen aktivní členové skupiny, i když je `PUBLIC` | předběžné |
+| OD-07-02 | Kdo smí číst a psát v diskuzi akce | Jen aktivní členové skupiny; `PUBLIC` přístup nedává | předběžné |
 | OD-07-03 | Bývalý člen s účastí `GOING` | Nečte ani nepíše (účast v kódu zatím neexistuje) | předběžné |
 | OD-07-04 | Zrušená a dokončená akce | Číst i psát jde; u neplatné akce ne | předběžné |
 | OD-07-16 | Neplatný komentář | Skryje se i s odpověďmi, nepočítá se do `replyCount`; odpovědět na něj nejde, dřívější odpovědi v databázi zůstávají | předběžné |
@@ -156,7 +168,9 @@ Jedna stránka potřebuje pevný počet dotazů bez ohledu na svou velikost:
 
 U `parentId` se kontroluje jen přímý rodič, ne všichni předci. Kdo zná ID odpovědi hlouběji pod neplatným komentářem a smí diskuzi číst, její odpovědi načte. Až vznikne mazání komentářů, je potřeba to posoudit znovu.
 
-Seznam vláken používá běžné `page`/`size`, protože vláken je u akce málo.
+Seznam vláken používá běžné `page`/`size`, protože vláken je u akce i skupiny málo.
+
+Dotazy se opírají o indexy `(DISCUSSION_ID, CREATED_AT, ID)`, `(THREAD_ID, CREATED_AT, ID)` a `(PARENT_ID, CREATED_AT, ID)`. Na PostgreSQL 17 se 100 000 komentáři a 2 000 vlákny trval každý z nich nejvýš zhruba 5 ms (měřeno 31. 12. 2026). Nejpomalejší byly dva krajní případy: 10 000 odpovědí novějších než poslední kořenový komentář, protože se při hledání kořenů přeskakují, a počítání 10 000 odpovědí na jeden komentář.
 
 Víc platných diskuzí jedné akce nebo skupiny je poškozený stav dat: server žádnou nevybere, zapíše do logu chybu s ID akce nebo skupiny a vrátí obecné `500`. Na PostgreSQL tomu brání unikátní indexy.
 
@@ -183,8 +197,8 @@ Tabulky `T_DISCUSSION`, `T_DISCUSSION_THREAD` a `T_DISCUSSION_COMMENT` zakládá
 ## Testování
 
 - **Unit testy modulu:** pravidla přístupu, fasáda, vznik diskuze (`EventDiscussionCreatorTest`, `GroupDiscussionCreatorTest`), pravidla názvu (`ThreadTitleTest`) a textu komentáře (`CommentContentTest`), doručování (`DiscussionStreamsTest`), entity, kurzor, mapování odpovědí a chyb.
-- **`sportmeet-app` na H2:** `EventThreadCreationHttpTest` (založení vlákna akce), `GroupThreadCreationHttpTest` (založení vlákna skupiny), `EventCommentCreationHttpTest` (přidání komentáře), `EventReplyCreationHttpTest` (odpovědi), `EventDiscussionTransactionTest` a `GroupDiscussionTransactionTest` (akce nebo skupina se vrátí zpět, když diskuzi nejde uložit), `EventCommentTransactionTest` (komentář i odpověď se vrátí zpět, když operace po uložení selže; doručuje se až po commitu), `EventDiscussionStreamHttpTest` (co přijde, kdo smí poslouchat a co stream ukončí), `EventDiscussionStreamLifecycleTest` (doba života, spojení do databáze, zmizelý klient), `EventDiscussionStreamRevocationTest` (otevření souběžné s odhlášením a změnou hesla), `EventDiscussionStreamShutdownTest` (vypnutí na streamy nečeká), `EventCreationHttpTest` (nová akce má jednu diskuzi), `EventDiscussionHttpTest`, `EventDiscussionCommentsHttpTest`, `DiscussionPersistenceTest` a `DiscussionQueryCountTest` (počet SQL dotazů nezávisí na velikosti stránky). Testy čtení vkládají data diskuzí přímo do databáze, protože potřebují přesné časy, neplatné záznamy a odpovědi.
-- **PostgreSQL:** `DiscussionPostgresTest` (Testcontainers, 19 testů včetně souběžných vláken, komentářů a odpovědí, jejich doručení, zámku na rodiči a rollbacku) potřebuje běžící **Docker**. Bez něj se přeskočí a sestavení projde, proto ve výpisu zkontroluj, jestli opravdu proběhl.
+- **`sportmeet-app` na H2:** `EventThreadCreationHttpTest` (založení vlákna akce), `GroupThreadCreationHttpTest` (založení vlákna skupiny), `GroupDiscussionHttpTest` a `GroupDiscussionCommentsHttpTest` (čtení diskuze skupiny, oprávnění a oddělení od akcí a jiných skupin), `EventCommentCreationHttpTest` (přidání komentáře), `EventReplyCreationHttpTest` (odpovědi), `EventDiscussionTransactionTest` a `GroupDiscussionTransactionTest` (akce nebo skupina se vrátí zpět, když diskuzi nejde uložit), `EventCommentTransactionTest` (komentář i odpověď se vrátí zpět, když operace po uložení selže; doručuje se až po commitu), `EventDiscussionStreamHttpTest` (co přijde, kdo smí poslouchat a co stream ukončí), `EventDiscussionStreamLifecycleTest` (doba života, spojení do databáze, zmizelý klient), `EventDiscussionStreamRevocationTest` (otevření souběžné s odhlášením a změnou hesla), `EventDiscussionStreamShutdownTest` (vypnutí na streamy nečeká), `EventCreationHttpTest` (nová akce má jednu diskuzi), `EventDiscussionHttpTest`, `EventDiscussionCommentsHttpTest`, `DiscussionPersistenceTest` a `DiscussionQueryCountTest` (počet SQL dotazů nezávisí na velikosti stránky). Testy čtení vkládají data diskuzí přímo do databáze, protože potřebují přesné časy, neplatné záznamy a odpovědi.
+- **PostgreSQL:** `DiscussionPostgresTest` (Testcontainers, 24 testů včetně unikátních a cizích klíčů, indexů pro čtení, souběžných diskuzí, vláken, komentářů a odpovědí, jejich doručení, zámku na rodiči a rollbacku) potřebuje běžící **Docker**. Bez něj se přeskočí a sestavení projde, proto ve výpisu zkontroluj, jestli opravdu proběhl.
 
 ```bash
 ./mvnw -pl sportmeet-discussion -am test
@@ -200,5 +214,5 @@ Na Windows použijte `mvnw.cmd`.
 - doplnění diskuze akcím a skupinám vytvořeným dřív;
 - oznámení nových vláken, úprav a mazání přes stream;
 - doručování mezi více instancemi aplikace;
-- čtení diskuze skupiny (US-07-06), její komentáře (US-07-08) a živé aktualizace (US-07-09); vlákno skupiny jde zatím jen založit;
+- přidávání komentářů do diskuze skupiny (US-07-08) a její živé aktualizace (US-07-09); vlákna skupiny jde zatím jen zakládat a číst;
 - přístup přes účast `GOING` (UC-06).

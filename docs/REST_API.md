@@ -32,6 +32,8 @@
 | POST | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads` | discussion | ano | **ano** | 201 JSON + Location |
 | POST | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments` | discussion | ano | **ano** | 201 JSON |
 | POST | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments/{commentId}/replies` | discussion | ano | **ano** | 201 JSON |
+| GET | `/api/v1/groups/{groupId}/discussion` | discussion | ano | ne | 200 JSON |
+| GET | `/api/v1/groups/{groupId}/discussion/threads/{threadId}/comments` | discussion | ano | ne | 200 JSON |
 | POST | `/api/v1/groups/{groupId}/discussion/threads` | discussion | ano | **ano** | 201 JSON + Location |
 
 
@@ -978,9 +980,60 @@ Chybějící `title` nebo `content` se tedy hlásí až po kontrole přístupu: 
 
 `content` komentáře, `title` vlákna, `eventTitle` i `displayName` jsou **nedůvěryhodný text od uživatelů**. API je vrací tak, jak jsou uložené, bez escapování a bez odstraňování HTML. Vykreslujte je jako prostý text (v Reactu běžné `{comment.content}`), nikdy přes `dangerouslySetInnerHTML` ani `innerHTML`.
 
-## 17. Diskuze skupiny (US-07-07)
+## 17. Diskuze skupiny (US-07-06 a US-07-07)
 
-Domluva, která se týká celé skupiny a ne konkrétní akce. Diskuze vzniká spolu se skupinou. Přes API v ní jde zatím jen **založit vlákno**; výpis vláken (US-07-06), komentáře (US-07-08) a živé aktualizace (US-07-09) ještě neexistují, takže založené vlákno zatím nejde přes API načíst.
+Domluva, která se týká celé skupiny a ne konkrétní akce. Diskuze vzniká spolu se skupinou. Přes API ji jde **číst** a **založit v ní vlákno**. Přidávání komentářů a odpovědí (US-07-08) a živé aktualizace (US-07-09) ještě neexistují, takže vlákna založená přes API jsou zatím bez komentářů.
+
+Číst i zakládat vlákna smí jen **aktuální člen skupiny**, všechny role stejně. Viditelnost `PUBLIC`, účast na akci skupiny ani členství v jiné skupině právo nedává. Ověřuje se znovu při každém požadavku, tedy i u každé další stránky.
+
+Diskuzi určuje jen skupina v adrese. Vlákna akcí se v ní nikdy neobjeví a vlákno akce nejde otevřít přes adresu skupiny ani naopak (`404 Thread not found`).
+
+### Diskuze skupiny a seznam vláken
+
+**GET** `/api/v1/groups/{groupId}/discussion?page=0&size=20` · vyžaduje přihlášení · bez request body. Parametry `page` (≥ 0) a `size` (1–100) stránkují vlákna.
+
+**200 OK:**
+
+```json
+{
+  "groupId": 42,
+  "discussionId": 9,
+  "threads": {
+    "content": [
+      { "id": 8, "title": "Společné vybavení", "author": { "id": 3, "displayName": "Petr" }, "createdAt": "2026-12-30T17:05:00.123456Z" }
+    ],
+    "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
+  }
+}
+```
+
+Vlákna mají stejný tvar i řazení jako u [diskuze akce](#diskuze-a-seznam-vláken), tedy od nejnovějších. Že jde o diskuzi skupiny, pozná frontend podle `groupId` místo `eventId`; název skupiny vrací její detail.
+
+Skupina bez platné diskuze (vznikla dřív, než se diskuze začala zakládat spolu se skupinou) vrátí `200` s `discussionId: null` a prázdným seznamem. Prázdná diskuze má `discussionId` číselné. Čtení diskuzi nezakládá.
+
+### Komentáře a odpovědi ve vlákně skupiny
+
+**GET** `/api/v1/groups/{groupId}/discussion/threads/{threadId}/comments?parentId=&cursor=&size=20` · vyžaduje přihlášení · bez request body.
+
+Parametry, tvar odpovědi, [načítání po úrovních](#načítání-po-úrovních-krok-za-krokem) i [zacházení s kurzorem](#zacházení-s-kurzorem) jsou stejné jako u [komentářů akce](#komentáře-a-odpovědi), liší se jen adresa.
+
+### Chyby při čtení diskuze skupiny
+
+| Stav | `title` | Kdy | `detail` |
+|---|---|---|---|
+| **400** | `Invalid discussion request` | ID, stránkování nebo kurzor nejsou v pořádku | stejné texty jako u [diskuze akce](#chyby) |
+| **401** | – | uživatel není přihlášen | bez těla |
+| **403** | `User account not active` | účet přihlášeného uživatele už není `ACTIVE` | přesné znění nezaručujeme |
+| **403** | `Operation not allowed` | nečlen veřejné skupiny | `You are not allowed to read this discussion.` |
+| **404** | `Group not found` | skupina neexistuje, je neplatná, nebo je soukromá a uživatel v ní není | `Group not found.` |
+| **404** | `Thread not found` | vlákno neexistuje, je neplatné, nebo nepatří do platné diskuze této skupiny | `Thread not found.` |
+| **404** | `Comment not found` | komentář z `parentId` neexistuje, je neplatný, nebo patří jinému vláknu | `Comment not found.` |
+
+**Pořadí kontrol:** přihlášení → tvar parametrů → aktivní účet → skupina a členství → diskuze → vlákno → rodič → obsah. Nečlen tak dostane stejnou odpověď pro existující i neexistující vlákno. Účet, který přestal být aktivní, obvykle odmítne už bezpečnostní filtr ještě před kontrolou parametrů.
+
+Když uživatel o přístup přijde, další požadavek skončí `403` nebo `404 Group not found`. Frontend by měl dříve načtený obsah diskuze skrýt a dál ho nenačítat.
+
+Texty jsou i tady **nedůvěryhodné** a vykreslují se jako prostý text, viz [upozornění pro frontend](#upozornění-pro-frontend).
 
 ### Založení vlákna skupiny
 
@@ -998,7 +1051,7 @@ Domluva, která se týká celé skupiny a ne konkrétní akce. Diskuze vzniká s
 
 Tělo požadavku, pravidla názvu, tvar odpovědi i opakované odeslání jsou stejné jako u [vlákna akce](#založení-vlákna). Diskuzi určuje jen skupina v adrese; `discussionId`, `eventId` ani jiné další pole se v těle nepřijímá (`400`).
 
-Vlákno smí založit jen **aktuální člen skupiny**, všechny role stejně. Viditelnost `PUBLIC` ani účast na akci skupiny právo nedává. Ověřuje se znovu při každém požadavku, takže člen odebraný při rozepsaném formuláři dostane chybu; frontend by měl zadaný název ponechat.
+Člen odebraný při rozepsaném formuláři dostane chybu; frontend by měl zadaný název ponechat.
 
 | Stav | `title` | Kdy | `detail` |
 |---|---|---|---|
@@ -1014,7 +1067,7 @@ Vlákno smí založit jen **aktuální člen skupiny**, všechny role stejně. V
 
 **Pořadí kontrol:** CSRF → přihlášení → aktivní účet v session → tvar požadavku → účet, skupina a členství → název → diskuze. Nečlen tak dostane stejnou odpověď bez ohledu na to, jaký název pošle.
 
-Vznik diskuze spolu se skupinou a pravidla názvu jsou **předběžné**, dokud je tým nepotvrdí v KAN-481.
+Čtení jen pro aktivní členy, vznik diskuze spolu se skupinou, skrývání neplatných komentářů, neomezená hloubka odpovědí a pravidla názvu jsou **předběžné**, dokud je tým nepotvrdí v KAN-481.
 
 ## Typický scénář pro frontend a API testy
 
@@ -1035,8 +1088,9 @@ Vznik diskuze spolu se skupinou a pravidla názvu jsou **předběžné**, dokud 
 15. `POST` na `{Location vlákna}/comments` s `{ "content": "Kde je sraz?" }` a s CSRF → `201`, nový komentář s `parentId` = `null`; `GET` na stejné adrese ho vrací jako první.
 16. `POST` na `{Location vlákna}/comments/{id komentáře}/replies` s `{ "content": "U haly" }` a s CSRF → `201`, `parentId` = ID komentáře; `GET {Location vlákna}/comments?parentId={id komentáře}` odpověď vrací a komentář má `replyCount` = 1.
 17. `POST` na `{URL skupiny}/discussion/threads` s `{ "title": "Vybavení" }` a s CSRF → `201`, nové vlákno v diskuzi skupiny s `Location`.
-18. `DELETE` na `{URL skupiny}/members/{userId}` přidaného člena s CSRF → `200`, detail skupiny bez odebraného člena a s `version` zvýšenou o jedna.
-19. `POST /api/v1/auth/logout` s CSRF → `204`; opakovaný `GET /api/v1/auth/session` → `401`.
+18. `GET {URL skupiny}/discussion` → `200`, číselné `discussionId` a v seznamu jen vlákno z předchozího kroku, žádné z akce; `GET {Location vlákna skupiny}/comments` → `200` a prázdný seznam.
+19. `DELETE` na `{URL skupiny}/members/{userId}` přidaného člena s CSRF → `200`, detail skupiny bez odebraného člena a s `version` zvýšenou o jedna.
+20. `POST /api/v1/auth/logout` s CSRF → `204`; opakovaný `GET /api/v1/auth/session` → `401`.
 
 ## Údržba dokumentace
 
