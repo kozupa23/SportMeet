@@ -21,7 +21,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests who may contribute to the discussion of a group and in which order the checks run.
+ * Tests who may read the discussion of a group, who may contribute to it and in which order the checks run.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -44,6 +44,14 @@ class GroupDiscussionAccessTest
     }
 
     @Test
+    void memberMayReadAndIsIdentified()
+    {
+        when(groups.findAccessLevel(GROUP_ID, USER_ID)).thenReturn(GroupAccessLevel.MEMBER);
+
+        assertThat(access.requireReadAccess(LOGIN, GROUP_ID)).isEqualTo(USER_ID);
+    }
+
+    @Test
     void memberMayWriteAndIsIdentified()
     {
         when(groups.findAccessLevel(GROUP_ID, USER_ID)).thenReturn(GroupAccessLevel.MEMBER);
@@ -56,9 +64,26 @@ class GroupDiscussionAccessTest
     {
         when(users.findActiveUserId(LOGIN)).thenReturn(Optional.empty());
 
+        assertThatThrownBy(() -> access.requireReadAccess(LOGIN, GROUP_ID))
+                .isInstanceOf(DiscussionUserInactiveException.class);
         assertThatThrownBy(() -> access.requireWriteAccess(LOGIN, GROUP_ID))
                 .isInstanceOf(DiscussionUserInactiveException.class);
         verifyNoInteractions(groups);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = GroupAccessLevel.class, names = "MEMBER", mode = EnumSource.Mode.EXCLUDE)
+    void nonMemberMayNotRead(GroupAccessLevel level)
+    {
+        when(groups.findAccessLevel(GROUP_ID, USER_ID)).thenReturn(level);
+
+        assertThatThrownBy(() -> access.requireReadAccess(LOGIN, GROUP_ID))
+                .isExactlyInstanceOf(level == GroupAccessLevel.PUBLIC_NON_MEMBER
+                        ? DiscussionAccessDeniedException.class
+                        : DiscussionGroupNotFoundException.class)
+                .hasMessage(level == GroupAccessLevel.PUBLIC_NON_MEMBER
+                        ? "You are not allowed to read this discussion."
+                        : "Group not found.");
     }
 
     @ParameterizedTest

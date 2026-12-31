@@ -6,6 +6,7 @@ import cz.osu.sportmeet.discussion.application.dto.EventDiscussion;
 import cz.osu.sportmeet.discussion.application.dto.CommentPage;
 import cz.osu.sportmeet.discussion.application.dto.CommentView;
 import cz.osu.sportmeet.discussion.application.dto.EventWriteAccess;
+import cz.osu.sportmeet.discussion.application.dto.GroupDiscussion;
 import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException;
@@ -34,6 +35,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -54,8 +56,8 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests the discussion use cases: reading the discussion of an event and its comments, founding a thread in the
- * discussion of an event or a group, adding a comment or a reply and announcing them.
+ * Tests the discussion use cases: reading the discussion of an event or a group and its comments, founding a thread in
+ * it, adding a comment or a reply and announcing them.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -261,6 +263,157 @@ class DiscussionFacadeImplTest
     }
 
     @Test
+    void deniedAccessToTheGroupReadsNoDiscussionData()
+    {
+        DiscussionAccessDeniedException denied = DiscussionAccessDeniedException.forReading();
+        when(groupAccess.requireReadAccess(LOGIN, GROUP_ID)).thenThrow(denied);
+
+        assertThatThrownBy(() -> facade.getGroupDiscussion(LOGIN, GROUP_ID, 0, 20)).isSameAs(denied);
+        assertThatThrownBy(() -> listGroupRoots(null, 20)).isSameAs(denied);
+        verifyNoInteractions(discussions, threads, comments, users);
+    }
+
+    /**
+     * An event with the same number as the group has its own discussion, which must not be shown.
+     */
+    @Test
+    void readsThreadsOfTheDiscussionOfTheGroup()
+    {
+        allowGroupDiscussion();
+        DiscussionThread thread = mock(DiscussionThread.class);
+        when(thread.getId()).thenReturn(THREAD_ID);
+        when(thread.getTitle()).thenReturn("Equipment");
+        when(thread.getAuthorId()).thenReturn(8L);
+        when(thread.getDataInfo()).thenReturn(DataInfo.forSystemCreation(CREATED));
+        when(threads.findByDiscussionIdAndValidTrue(eq(6L), any(Pageable.class)))
+                .thenAnswer(call -> new PageImpl<>(List.of(thread), call.getArgument(1, Pageable.class), 3));
+        when(users.findUserSummaries(Set.of(8L))).thenReturn(List.of(new UserSummary(8L, "Petr")));
+
+        GroupDiscussion result = facade.getGroupDiscussion(LOGIN, GROUP_ID, 1, 2);
+
+        assertThat(result.groupId()).isEqualTo(GROUP_ID);
+        assertThat(result.discussionId()).isEqualTo(6L);
+        assertThat(result.threads().content())
+                .containsExactly(new ThreadSummary(THREAD_ID, "Equipment", new UserSummary(8L, "Petr"), CREATED));
+        assertThat(result.threads().page()).isEqualTo(1);
+        assertThat(result.threads().size()).isEqualTo(2);
+        assertThat(result.threads().totalElements()).isEqualTo(3);
+        assertThat(result.threads().totalPages()).isEqualTo(2);
+        verifyNoInteractions(access, comments);
+    }
+
+    @Test
+    void missingDiscussionOfTheGroupIsReportedWithoutCreatingOne()
+    {
+        when(discussions.findByGroupIdAndEventIdIsNullAndValidTrue(GROUP_ID)).thenReturn(List.of());
+
+        GroupDiscussion result = facade.getGroupDiscussion(LOGIN, GROUP_ID, 0, 20);
+
+        assertThat(result.groupId()).isEqualTo(GROUP_ID);
+        assertThat(result.discussionId()).isNull();
+        assertThat(result.threads().content()).isEmpty();
+        assertThat(result.threads().totalElements()).isZero();
+        verify(discussions, never()).save(any());
+        verifyNoInteractions(threads);
+    }
+
+    @Test
+    void severalValidDiscussionsOfTheGroupStopTheReading()
+    {
+        when(discussions.findByGroupIdAndEventIdIsNullAndValidTrue(GROUP_ID))
+                .thenReturn(List.of(mock(Discussion.class), mock(Discussion.class)));
+
+        assertThatThrownBy(() -> facade.getGroupDiscussion(LOGIN, GROUP_ID, 0, 20))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> listGroupRoots(null, 20)).isInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(threads, comments);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "-1, 20, Page must not be negative.",
+            "0, 0, Page size must be between 1 and 100.",
+            "0, 101, Page size must be between 1 and 100.",
+            "2147483647, 100, Page is too large."})
+    void invalidPagingOfTheGroupIsRejectedBeforeAccessCheck(int page, int size, String message)
+    {
+        assertThatThrownBy(() -> facade.getGroupDiscussion(LOGIN, GROUP_ID, page, size))
+                .isInstanceOf(InvalidInputException.class)
+                .hasMessage(message);
+        verifyNoInteractions(groupAccess, discussions, threads, users);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+            "NULL; 0; Page size must be between 1 and 100.",
+            "NULL; 101; Page size must be between 1 and 100.",
+            "%%%; 20; Cursor is invalid."}, delimiter = ';', nullValues = "NULL")
+    void invalidSizeOrCursorOfTheGroupIsRejectedBeforeAccessCheck(@Nullable String cursor, int size, String message)
+    {
+        assertThatThrownBy(() -> listGroupRoots(cursor, size))
+                .isInstanceOf(InvalidInputException.class)
+                .hasMessage(message);
+        verifyNoInteractions(groupAccess, discussions, threads, comments, users);
+    }
+
+    @Test
+    void readsCommentsOfAThreadOfTheGroup()
+    {
+        allowGroupDiscussion();
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 6L))
+                .thenReturn(Optional.of(mock(DiscussionThread.class)));
+        List<DiscussionComment> rows = List.of(comment(30L, 8L), comment(20L, 8L));
+        when(comments.findRootsBefore(eq(THREAD_ID), any(), any(), eq(Limit.of(2)))).thenReturn(rows);
+        when(comments.countValidReplies(List.of(30L))).thenReturn(List.of(new ReplyCount(30L, 4)));
+        when(users.findUserSummaries(Set.of(8L))).thenReturn(List.of(new UserSummary(8L, "Petr")));
+
+        CommentPage page = listGroupRoots(null, 1);
+
+        assertThat(page.content())
+                .containsExactly(new CommentView(30L, THREAD_ID, null, "Text", new UserSummary(8L, "Petr"), CREATED, 4));
+        assertThat(page.nextCursor()).isEqualTo(new CommentCursor(CREATED, 30L).encode());
+        verifyNoInteractions(access);
+    }
+
+    /**
+     * The thread belongs to the discussion of an event with the same number as the group.
+     */
+    @Test
+    void threadOfAnotherDiscussionIsUnknownInTheGroup()
+    {
+        allowGroupDiscussion();
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 5L))
+                .thenReturn(Optional.of(mock(DiscussionThread.class)));
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 6L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> listGroupRoots(null, 20)).isInstanceOf(DiscussionThreadNotFoundException.class);
+        verifyNoInteractions(comments, users);
+    }
+
+    @Test
+    void threadIsUnknownWhenTheGroupHasNoDiscussion()
+    {
+        when(discussions.findByGroupIdAndEventIdIsNullAndValidTrue(GROUP_ID)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> listGroupRoots(null, 20)).isInstanceOf(DiscussionThreadNotFoundException.class);
+        verify(discussions, never()).save(any());
+        verifyNoInteractions(threads, comments, users);
+    }
+
+    @Test
+    void parentHasToBelongToTheThreadOfTheGroup()
+    {
+        allowGroupDiscussion();
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 6L))
+                .thenReturn(Optional.of(mock(DiscussionThread.class)));
+        when(comments.existsByIdAndThreadIdAndValidTrue(30L, THREAD_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> facade.listGroupComments(LOGIN, GROUP_ID, THREAD_ID, 30L, null, 20))
+                .isInstanceOf(DiscussionCommentNotFoundException.class);
+        verify(comments, never()).findRepliesBefore(any(), any(), any(), any(), any());
+    }
+
+    @Test
     void createsThreadInTheDiscussionOfTheEvent()
     {
         allowWriteAccess();
@@ -333,10 +486,7 @@ class DiscussionFacadeImplTest
     void createsThreadInTheDiscussionOfTheGroup()
     {
         when(groupAccess.requireWriteAccess(LOGIN, GROUP_ID)).thenReturn(8L);
-        Discussion ofTheGroup = discussion(6L);
-        Discussion ofAnEvent = discussion(5L);
-        when(discussions.findByGroupIdAndEventIdIsNullAndValidTrue(GROUP_ID)).thenReturn(List.of(ofTheGroup));
-        when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(GROUP_ID)).thenReturn(List.of(ofAnEvent));
+        allowGroupDiscussion();
         storeThreads();
         when(users.findUserSummaries(Set.of(8L))).thenReturn(List.of(new UserSummary(8L, "Petr")));
 
@@ -580,6 +730,22 @@ class DiscussionFacadeImplTest
                 .thenReturn(Optional.of(mock(DiscussionThread.class)));
     }
 
+    private CommentPage listGroupRoots(@Nullable String cursor, int size)
+    {
+        return facade.listGroupComments(LOGIN, GROUP_ID, THREAD_ID, null, cursor, size);
+    }
+
+    /**
+     * Gives the group discussion 6 and the event of the same number discussion 5.
+     */
+    private void allowGroupDiscussion()
+    {
+        Discussion ofTheGroup = discussion(6L);
+        Discussion ofAnEvent = discussion(5L);
+        when(discussions.findByGroupIdAndEventIdIsNullAndValidTrue(GROUP_ID)).thenReturn(List.of(ofTheGroup));
+        when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(GROUP_ID)).thenReturn(List.of(ofAnEvent));
+    }
+
     private void allowWriteAccess()
     {
         when(access.requireWriteAccess(LOGIN, GROUP_ID, EVENT_ID))
@@ -619,6 +785,8 @@ class DiscussionFacadeImplTest
         DiscussionComment comment = mock(DiscussionComment.class);
         when(comment.getId()).thenReturn(id);
         when(comment.getThreadId()).thenReturn(THREAD_ID);
+        // A mock would return zero, which is not a top-level comment.
+        when(comment.getParentId()).thenReturn(null);
         when(comment.getAuthorId()).thenReturn(authorId);
         when(comment.getContent()).thenReturn("Text");
         when(comment.getDataInfo()).thenReturn(DataInfo.forSystemCreation(CREATED));

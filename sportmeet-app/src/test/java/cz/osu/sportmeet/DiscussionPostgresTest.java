@@ -163,6 +163,82 @@ class DiscussionPostgresTest
     }
 
     /**
+     * The rule also holds when several transactions create the discussion of the same group at once.
+     */
+    @Test
+    void concurrentDiscussionsOfAGroupLeaveOne()
+    {
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Long>> attempts = new ArrayList<>();
+        // Closing the executor waits until every attempt has finished.
+        try (ExecutorService executor = Executors.newFixedThreadPool(THREADS))
+        {
+            for (int i = 0; i < THREADS; i++)
+            {
+                attempts.add(executor.submit(() ->
+                {
+                    start.await();
+
+                    return data.groupDiscussion(groupId, authorId);
+                }));
+            }
+            start.countDown();
+        }
+
+        List<Future<Long>> refused =
+                attempts.stream().filter(attempt -> attempt.state() == Future.State.FAILED).toList();
+        assertThat(refused).hasSize(THREADS - 1).allSatisfy(attempt -> assertThat(attempt.exceptionNow())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uq_t_discussion_group"));
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM T_DISCUSSION WHERE GROUP_ID = ?",
+                Integer.class, groupId)).isEqualTo(1);
+    }
+
+    /**
+     * Reading the discussion of a group relies on a member having one active membership; an ended one does not count.
+     */
+    @Test
+    void userHasAtMostOneActiveMembershipOfAGroup()
+    {
+        long memberId = data.user("Member");
+        data.addMembership(groupId, memberId, "MEMBER");
+
+        assertThatThrownBy(() -> data.addMembership(groupId, memberId, "MEMBER"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uq_t_group_membership_active");
+
+        data.endMembership(groupId, memberId);
+
+        assertThatCode(() -> data.addMembership(groupId, memberId, "MEMBER")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void threadBelongsToAnExistingDiscussion()
+    {
+        assertThatThrownBy(() -> data.thread(Long.MAX_VALUE, authorId, "Thread", CREATED_AT))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_t_discussion_thread_discussion");
+    }
+
+    /**
+     * Pages of threads, comments and replies are read in the order of these indexes.
+     */
+    @Test
+    void readingIsSupportedByIndexes()
+    {
+        List<String> indexes = jdbcTemplate.queryForList("SELECT indexdef FROM pg_indexes WHERE tablename IN "
+                + "('t_discussion_thread', 't_discussion_comment')", String.class);
+
+        assertThat(indexes)
+                .anySatisfy(index -> assertThat(index)
+                        .contains("ix_t_discussion_thread_discussion", "(discussion_id, created_at, id)"))
+                .anySatisfy(index -> assertThat(index)
+                        .contains("ix_t_discussion_comment_thread", "(thread_id, created_at, id)"))
+                .anySatisfy(index -> assertThat(index)
+                        .contains("ix_t_discussion_comment_parent", "(parent_id, created_at, id)"));
+    }
+
+    /**
      * A discussion has exactly one owner and a reply stays in the thread of its parent.
      */
     @Test
@@ -211,6 +287,31 @@ class DiscussionPostgresTest
         assertThat(ids(second)).containsExactlyElementsOf(newestFirst.subList(2, 4));
         assertThat(ids(third)).containsExactlyElementsOf(newestFirst.subList(4, 5));
         assertThat(third.nextCursor()).isNull();
+    }
+
+    /**
+     * The comments of a group are paged in the same way, top-level comments as well as replies.
+     */
+    @Test
+    void cursorPagingWorksForTheDiscussionOfAGroup()
+    {
+        long threadId = data.thread(data.groupDiscussion(groupId, authorId), authorId, "Thread", CREATED_AT);
+        List<Long> commentsNewestFirst = new ArrayList<>();
+        List<Long> repliesNewestFirst = new ArrayList<>();
+        for (int i = 0; i < 5; i++)
+        {
+            commentsNewestFirst.addFirst(data.comment(threadId, null, authorId, "Comment " + i, CREATED_AT));
+        }
+        long parentId = commentsNewestFirst.getLast();
+        for (int i = 0; i < 3; i++)
+        {
+            repliesNewestFirst.addFirst(data.comment(threadId, parentId, authorId, "Reply " + i, CREATED_AT));
+        }
+
+        assertThat(discussionFacade.getGroupDiscussion(authorLogin(), groupId, 0, 20).threads().content())
+                .extracting(ThreadSummary::id).containsExactly(threadId);
+        assertThat(idsOfAllGroupPages(threadId, null)).containsExactlyElementsOf(commentsNewestFirst);
+        assertThat(idsOfAllGroupPages(threadId, parentId)).containsExactlyElementsOf(repliesNewestFirst);
     }
 
     /**
@@ -794,6 +895,23 @@ class DiscussionPostgresTest
     private CommentPage comments(String login, long threadId, @Nullable String cursor)
     {
         return discussionFacade.listComments(login, groupId, eventId, threadId, null, cursor, 2);
+    }
+
+    /**
+     * Follows the cursors to the last page of one level of the comments of the group.
+     */
+    private List<Long> idsOfAllGroupPages(long threadId, @Nullable Long parentId)
+    {
+        String login = authorLogin();
+        CommentPage page = discussionFacade.listGroupComments(login, groupId, threadId, parentId, null, 2);
+        List<Long> ids = new ArrayList<>(ids(page));
+        while (page.nextCursor() != null)
+        {
+            page = discussionFacade.listGroupComments(login, groupId, threadId, parentId, page.nextCursor(), 2);
+            ids.addAll(ids(page));
+        }
+
+        return ids;
     }
 
     private static List<Long> ids(CommentPage page)

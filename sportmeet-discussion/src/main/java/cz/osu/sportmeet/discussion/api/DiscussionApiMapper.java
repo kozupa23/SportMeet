@@ -6,10 +6,12 @@ import cz.osu.sportmeet.discussion.api.dto.CommentPageResponse;
 import cz.osu.sportmeet.discussion.api.dto.CommentResponse;
 import cz.osu.sportmeet.discussion.api.dto.DiscussionStreamMessage;
 import cz.osu.sportmeet.discussion.api.dto.EventDiscussionResponse;
+import cz.osu.sportmeet.discussion.api.dto.GroupDiscussionResponse;
 import cz.osu.sportmeet.discussion.api.dto.ThreadResponse;
 import cz.osu.sportmeet.discussion.application.dto.CommentPage;
 import cz.osu.sportmeet.discussion.application.dto.CommentView;
 import cz.osu.sportmeet.discussion.application.dto.EventDiscussion;
+import cz.osu.sportmeet.discussion.application.dto.GroupDiscussion;
 import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
 import cz.osu.sportmeet.discussion.application.realtime.CommentCreated;
 import cz.osu.sportmeet.discussion.application.realtime.DiscussionContextType;
@@ -36,6 +38,12 @@ final class DiscussionApiMapper
     static EventDiscussionResponse toResponse(EventDiscussion discussion)
     {
         return new EventDiscussionResponse(discussion.eventId(), discussion.eventTitle(), discussion.discussionId(),
+                PageResponse.from(discussion.threads(), DiscussionApiMapper::toResponse));
+    }
+
+    static GroupDiscussionResponse toResponse(GroupDiscussion discussion)
+    {
+        return new GroupDiscussionResponse(discussion.groupId(), discussion.discussionId(),
                 PageResponse.from(discussion.threads(), DiscussionApiMapper::toResponse));
     }
 

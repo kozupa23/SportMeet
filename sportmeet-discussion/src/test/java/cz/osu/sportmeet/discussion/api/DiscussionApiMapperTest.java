@@ -1,15 +1,18 @@
 package cz.osu.sportmeet.discussion.api;
 
+import cz.osu.sportmeet.common.api.PageResponse;
 import cz.osu.sportmeet.common.application.PageResult;
 import cz.osu.sportmeet.discussion.api.dto.AuthorResponse;
 import cz.osu.sportmeet.discussion.api.dto.CommentPageResponse;
 import cz.osu.sportmeet.discussion.api.dto.CommentResponse;
 import cz.osu.sportmeet.discussion.api.dto.DiscussionStreamMessage;
 import cz.osu.sportmeet.discussion.api.dto.EventDiscussionResponse;
+import cz.osu.sportmeet.discussion.api.dto.GroupDiscussionResponse;
 import cz.osu.sportmeet.discussion.api.dto.ThreadResponse;
 import cz.osu.sportmeet.discussion.application.dto.CommentPage;
 import cz.osu.sportmeet.discussion.application.dto.CommentView;
 import cz.osu.sportmeet.discussion.application.dto.EventDiscussion;
+import cz.osu.sportmeet.discussion.application.dto.GroupDiscussion;
 import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
 import cz.osu.sportmeet.discussion.application.realtime.CommentCreated;
 import cz.osu.sportmeet.user.api.lookup.UserSummary;
@@ -48,6 +51,22 @@ class DiscussionApiMapperTest
         assertThat(response.threads().totalPages()).isEqualTo(2);
         assertThat(response.threads().content()).containsExactly(new ThreadResponse(7L, "Transport",
                 new AuthorResponse(3L, "Petr"), OffsetDateTime.parse("2026-12-20T17:05:00Z")));
+    }
+
+    @Test
+    void mapsDiscussionOfAGroupLikeTheOneOfAnEvent()
+    {
+        ThreadSummary thread = new ThreadSummary(7L, "Equipment", new UserSummary(3L, "Petr"),
+                OffsetDateTime.parse("2026-12-20T18:05:00+01:00"));
+
+        GroupDiscussionResponse response = DiscussionApiMapper.toResponse(new GroupDiscussion(12L, 5L,
+                new PageResult<>(List.of(thread), 1, 2, 3, 2)));
+
+        assertThat(response).isEqualTo(new GroupDiscussionResponse(12L, 5L, new PageResponse<>(
+                List.of(new ThreadResponse(7L, "Equipment", new AuthorResponse(3L, "Petr"),
+                        OffsetDateTime.parse("2026-12-20T17:05:00Z"))), 1, 2, 3, 2)));
+        assertThat(DiscussionApiMapper.toResponse(new GroupDiscussion(12L, null,
+                new PageResult<>(List.of(), 0, 20, 0, 0))).discussionId()).isNull();
     }
 
     @Test

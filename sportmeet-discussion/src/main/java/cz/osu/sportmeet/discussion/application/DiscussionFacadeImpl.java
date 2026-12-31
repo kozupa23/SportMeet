@@ -7,6 +7,7 @@ import cz.osu.sportmeet.discussion.application.dto.CommentPage;
 import cz.osu.sportmeet.discussion.application.dto.CommentView;
 import cz.osu.sportmeet.discussion.application.dto.EventDiscussion;
 import cz.osu.sportmeet.discussion.application.dto.EventWriteAccess;
+import cz.osu.sportmeet.discussion.application.dto.GroupDiscussion;
 import cz.osu.sportmeet.discussion.application.dto.ThreadSummary;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionNotFoundException;
@@ -112,30 +113,12 @@ public class DiscussionFacadeImpl implements DiscussionFacade
         Preconditions.checkNotNull(eventId, "eventId must not be null");
 
         // Paging is the shape of the request, so it is validated before any access check.
-        InvalidInputException.check(page >= 0, "Page must not be negative.");
-        InvalidInputException.check(size >= 1 && size <= MAX_PAGE_SIZE, "Page size must be between 1 and 100.");
-        // Spring Data computes the offset as page * size and fails for an offset above Integer.MAX_VALUE.
-        InvalidInputException.check(page <= Integer.MAX_VALUE / size, "Page is too large.");
+        checkThreadPaging(page, size);
 
         EventSummary event = eventDiscussionAccess.requireReadAccess(login, groupId, eventId);
-        Optional<Discussion> discussion = findEventDiscussion(event.id());
-        if (discussion.isEmpty())
-        {
-            return new EventDiscussion(event.id(), event.title(), null,
-                    new PageResult<>(List.of(), page, size, 0, 0));
-        }
+        Long discussionId = findEventDiscussion(event.id()).map(Discussion::getId).orElse(null);
 
-        Long discussionId = discussion.get().getId();
-        Page<DiscussionThread> result = threadRepository.findByDiscussionIdAndValidTrue(discussionId,
-                PageRequest.of(page, size, NEWEST_FIRST));
-        Map<Long, UserSummary> authors =
-                authors(result.getContent().stream().map(DiscussionThread::getAuthorId).toList());
-        List<ThreadSummary> content = result.getContent().stream()
-                .map(thread -> summary(thread, authors))
-                .toList();
-
-        return new EventDiscussion(event.id(), event.title(), discussionId, new PageResult<>(content,
-                result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages()));
+        return new EventDiscussion(event.id(), event.title(), discussionId, threadPage(discussionId, page, size));
     }
 
     /**
@@ -152,45 +135,54 @@ public class DiscussionFacadeImpl implements DiscussionFacade
         Preconditions.checkNotNull(threadId, "threadId must not be null");
 
         // Size and cursor are the shape of the request, so they are validated before any access check.
-        InvalidInputException.check(size >= 1 && size <= MAX_PAGE_SIZE, "Page size must be between 1 and 100.");
+        checkPageSize(size);
         CommentCursor position = CommentCursor.decode(cursor);
 
         EventSummary event = eventDiscussionAccess.requireReadAccess(login, groupId, eventId);
-        // The parent is looked up within the thread, so an identifier from elsewhere cannot open foreign content.
-        requireThread(event.id(), threadId);
-        if (parentId != null && !commentRepository.existsByIdAndThreadIdAndValidTrue(parentId, threadId))
-        {
-            throw new DiscussionCommentNotFoundException();
-        }
+        requireEventThread(event.id(), threadId);
 
-        // One row above the page size only tells whether an older page exists.
-        Limit limit = Limit.of(size + 1);
-        List<DiscussionComment> found = parentId == null
-                ? commentRepository.findRootsBefore(threadId, position.createdAt(), position.commentId(), limit)
-                : commentRepository.findRepliesBefore(threadId, parentId, position.createdAt(), position.commentId(),
-                        limit);
-        if (found.isEmpty())
-        {
-            return new CommentPage(List.of(), null);
-        }
+        return commentPage(threadId, parentId, position, size);
+    }
 
-        boolean hasMore = found.size() > size;
-        List<DiscussionComment> comments = hasMore ? found.subList(0, size) : found;
-        Map<Long, Long> replyCounts = commentRepository
-                .countValidReplies(comments.stream().map(DiscussionComment::getId).toList())
-                .stream()
-                .collect(Collectors.toMap(ReplyCount::parentId, ReplyCount::count));
-        Map<Long, UserSummary> authors = authors(comments.stream().map(DiscussionComment::getAuthorId).toList());
-        List<CommentView> content = comments.stream()
-                .map(comment -> view(comment, authors, replyCounts.getOrDefault(comment.getId(), 0L)))
-                .toList();
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public GroupDiscussion getGroupDiscussion(String login, Long groupId, int page, int size)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
 
-        DiscussionComment last = comments.getLast();
-        String nextCursor = hasMore
-                ? new CommentCursor(last.getDataInfo().getCreated(), last.getId()).encode()
-                : null;
+        // Paging is the shape of the request, so it is validated before any access check.
+        checkThreadPaging(page, size);
 
-        return new CommentPage(content, nextCursor);
+        groupDiscussionAccess.requireReadAccess(login, groupId);
+        Long discussionId = findGroupDiscussion(groupId).map(Discussion::getId).orElse(null);
+
+        return new GroupDiscussion(groupId, discussionId, threadPage(discussionId, page, size));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public CommentPage listGroupComments(String login, Long groupId, Long threadId, @Nullable Long parentId,
+                                         @Nullable String cursor, int size)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+        Preconditions.checkNotNull(groupId, "groupId must not be null");
+        Preconditions.checkNotNull(threadId, "threadId must not be null");
+
+        // Size and cursor are the shape of the request, so they are validated before any access check.
+        checkPageSize(size);
+        CommentCursor position = CommentCursor.decode(cursor);
+
+        groupDiscussionAccess.requireReadAccess(login, groupId);
+        requireGroupThread(groupId, threadId);
+
+        return commentPage(threadId, parentId, position, size);
     }
 
     /**
@@ -250,7 +242,7 @@ public class DiscussionFacadeImpl implements DiscussionFacade
         // Access comes first, so that a non-member gets the same answer whatever text they send.
         EventWriteAccess access = eventDiscussionAccess.requireWriteAccess(login, groupId, eventId);
         String normalizedContent = CommentContent.normalize(content);
-        Long discussionId = requireThread(access.event().id(), threadId);
+        Long discussionId = requireEventThread(access.event().id(), threadId);
 
         DiscussionComment comment = commentRepository.save(
                 DiscussionComment.createTopLevel(threadId, access.userId(), normalizedContent, now()));
@@ -275,7 +267,7 @@ public class DiscussionFacadeImpl implements DiscussionFacade
         // Access comes first, so that a non-member gets the same answer whatever text they send.
         EventWriteAccess access = eventDiscussionAccess.requireWriteAccess(login, groupId, eventId);
         String normalizedContent = CommentContent.normalize(content);
-        Long discussionId = requireThread(access.event().id(), threadId);
+        Long discussionId = requireEventThread(access.event().id(), threadId);
         DiscussionComment parent = commentRepository.findValidForReply(parentId, threadId)
                 .orElseThrow(DiscussionCommentNotFoundException::new);
 
@@ -283,6 +275,86 @@ public class DiscussionFacadeImpl implements DiscussionFacade
                 DiscussionComment.createReply(parent, access.userId(), normalizedContent, now()));
 
         return announced(access.event().id(), discussionId, view(reply, authors(List.of(access.userId())), 0));
+    }
+
+    private static void checkThreadPaging(int page, int size)
+    {
+        InvalidInputException.check(page >= 0, "Page must not be negative.");
+        checkPageSize(size);
+        // Spring Data computes the offset as page * size and fails for an offset above Integer.MAX_VALUE.
+        InvalidInputException.check(page <= Integer.MAX_VALUE / size, "Page is too large.");
+    }
+
+    private static void checkPageSize(int size)
+    {
+        InvalidInputException.check(size >= 1 && size <= MAX_PAGE_SIZE, "Page size must be between 1 and 100.");
+    }
+
+    /**
+     * Returns one page of the valid threads of a discussion, newest first. The caller has already checked the right to
+     * read the discussion.
+     *
+     * @param discussionId discussion, or null when its owner has none, which gives an empty page
+     */
+    private PageResult<ThreadSummary> threadPage(@Nullable Long discussionId, int page, int size)
+    {
+        if (discussionId == null)
+        {
+            return new PageResult<>(List.of(), page, size, 0, 0);
+        }
+
+        Page<DiscussionThread> result = threadRepository.findByDiscussionIdAndValidTrue(discussionId,
+                PageRequest.of(page, size, NEWEST_FIRST));
+        Map<Long, UserSummary> authors =
+                authors(result.getContent().stream().map(DiscussionThread::getAuthorId).toList());
+        List<ThreadSummary> content = result.getContent().stream()
+                .map(thread -> summary(thread, authors))
+                .toList();
+
+        return new PageResult<>(content, result.getNumber(), result.getSize(), result.getTotalElements(),
+                result.getTotalPages());
+    }
+
+    /**
+     * Returns one page of one level of the comment tree of a thread, newest first. The caller has already checked the
+     * right to read the discussion and that the thread belongs to it. The parent is looked up within the thread, so an
+     * identifier from elsewhere cannot open foreign content.
+     */
+    private CommentPage commentPage(Long threadId, @Nullable Long parentId, CommentCursor position, int size)
+    {
+        if (parentId != null && !commentRepository.existsByIdAndThreadIdAndValidTrue(parentId, threadId))
+        {
+            throw new DiscussionCommentNotFoundException();
+        }
+
+        // One row above the page size only tells whether an older page exists.
+        Limit limit = Limit.of(size + 1);
+        List<DiscussionComment> found = parentId == null
+                ? commentRepository.findRootsBefore(threadId, position.createdAt(), position.commentId(), limit)
+                : commentRepository.findRepliesBefore(threadId, parentId, position.createdAt(), position.commentId(),
+                        limit);
+        if (found.isEmpty())
+        {
+            return new CommentPage(List.of(), null);
+        }
+
+        boolean hasMore = found.size() > size;
+        List<DiscussionComment> comments = hasMore ? found.subList(0, size) : found;
+        Map<Long, Long> replyCounts = commentRepository
+                .countValidReplies(comments.stream().map(DiscussionComment::getId).toList())
+                .stream()
+                .collect(Collectors.toMap(ReplyCount::parentId, ReplyCount::count));
+        Map<Long, UserSummary> authors = authors(comments.stream().map(DiscussionComment::getAuthorId).toList());
+        List<CommentView> content = comments.stream()
+                .map(comment -> view(comment, authors, replyCounts.getOrDefault(comment.getId(), 0L)))
+                .toList();
+
+        DiscussionComment last = comments.getLast();
+        String nextCursor = hasMore
+                ? new CommentCursor(last.getDataInfo().getCreated(), last.getId()).encode()
+                : null;
+
+        return new CommentPage(content, nextCursor);
     }
 
     /**
@@ -306,20 +378,43 @@ public class DiscussionFacadeImpl implements DiscussionFacade
     }
 
     /**
-     * Requires a valid thread of the discussion of the event. The thread is always looked up within that discussion,
-     * so an identifier from elsewhere gives no access to foreign content.
+     * Requires a valid thread of the discussion of the event.
      *
      * @return identifier of that discussion
      */
-    private Long requireThread(Long eventId, Long threadId)
+    private Long requireEventThread(Long eventId, Long threadId)
     {
         Long discussionId = findEventDiscussion(eventId)
                 .map(Discussion::getId)
                 .orElseThrow(DiscussionThreadNotFoundException::new);
-        threadRepository.findByIdAndDiscussionIdAndValidTrue(threadId, discussionId)
-                .orElseThrow(DiscussionThreadNotFoundException::new);
+        requireThread(discussionId, threadId);
 
         return discussionId;
+    }
+
+    /**
+     * Requires a valid thread of the discussion of the group.
+     *
+     * @return identifier of that discussion
+     */
+    private Long requireGroupThread(Long groupId, Long threadId)
+    {
+        Long discussionId = findGroupDiscussion(groupId)
+                .map(Discussion::getId)
+                .orElseThrow(DiscussionThreadNotFoundException::new);
+        requireThread(discussionId, threadId);
+
+        return discussionId;
+    }
+
+    /**
+     * Requires a valid thread of the given discussion. The thread is always looked up within it, so an identifier from
+     * elsewhere gives no access to foreign content.
+     */
+    private void requireThread(Long discussionId, Long threadId)
+    {
+        threadRepository.findByIdAndDiscussionIdAndValidTrue(threadId, discussionId)
+                .orElseThrow(DiscussionThreadNotFoundException::new);
     }
 
     /**
