@@ -36,6 +36,7 @@ src/
 | Spuštění                   | `SportMeetApplication`                                                                     |
 | Autentizace                | Spring Security `formLogin` a `SportMeetUserDetailsService`                                |
 | Sessions                   | Spring Session JDBC; po resetu kontrola `credentialsVersion` a odstranění starých sessions |
+| Konec živých diskuzí       | `DiscussionStreamCleanup` při odhlášení a po obnově hesla ukončí otevřené streamy uživatele; `SessionStreamAuthentication` odmítne stream, jehož přihlášení skončilo během otevírání |
 | HTTP API                   | `AuthController`, `PasswordResetController` a Spring Security autentizační filtry          |
 | Persistence infrastruktura | Datasource, Flyway migrace                                                                 |
 | Odchozí e-maily            | `SmtpEmailSender` používající `JavaMailSender`; kontrakt v `sportmeet-common`              |
@@ -52,6 +53,10 @@ src/
 - Odhlášení zpracovává rovněž Spring Security podle konfigurace v `SecurityConfiguration`.
 
 Při úpravách bezpečnosti zachovávat stávající session-based přístup a ověřovat chování CSRF a cookies.
+
+## Databázová spojení a `open-in-view`
+
+`spring.jpa.open-in-view=false` je v `application.properties` schválně. Výchozí `true` drží databázové spojení až do konce HTTP požadavku; stream diskuze trvá minuty, takže by pár otevřených diskuzí vyčerpalo celý pool a přestaly by odpovídat i ostatní endpointy. Důsledek: data pro odpověď se musí načíst uvnitř transakce ve fasádě, líné načítání až v controlleru skončí výjimkou `LazyInitializationException`.
 
 ## Odesílání e-mailů
 
@@ -123,7 +128,7 @@ Testy všech backendových modulů:
 
 HTTP, persistence a architektonické testy modulu jsou v `src/test`. Testovací konfigurace používá H2.
 
-Chování specifické pro PostgreSQL ověřuje `DiscussionPostgresTest`: spustí kontejner `postgres:17` přes Testcontainers a projde Flyway migrace včetně částečných unikátních indexů, omezení diskuzí, stránkování, souběžné zakládání vláken a přidávání komentářů a odpovědí, zámek na komentáři, na který se odpovídá, a to, že po neúspěšném zápisu nezůstane akce bez diskuze ani komentář. Potřebuje běžící Docker; bez něj se přeskočí (`disabledWithoutDocker`), takže sestavení ho nevyžaduje. Že testy opravdu proběhly, je potřeba zkontrolovat ve výpisu (počet přeskočených).
+Chování specifické pro PostgreSQL ověřuje `DiscussionPostgresTest`: spustí kontejner `postgres:17` přes Testcontainers a projde Flyway migrace včetně částečných unikátních indexů, omezení diskuzí, stránkování, souběžné zakládání vláken akce i skupiny a přidávání komentářů a odpovědí včetně jejich živého doručení, zámek na komentáři, na který se odpovídá, a to, že po neúspěšném zápisu nezůstane akce ani skupina bez diskuze, ani komentář. Potřebuje běžící Docker; bez něj se přeskočí (`disabledWithoutDocker`), takže sestavení ho nevyžaduje. Že testy opravdu proběhly, je potřeba zkontrolovat ve výpisu (počet přeskočených).
 
 ## Úplný REST API kontrakt
 

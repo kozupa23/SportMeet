@@ -14,6 +14,7 @@ Základní package: `cz.osu.sportmeet.group`.
 src/
 ├── main/java/cz/osu/sportmeet/group/
 │   ├── api/                         # REST controller, mapování chyb a DTO
+│   │   ├── lifecycle/               # GroupCreated (událost pro jiné moduly)
 │   │   └── dto/                     # HTTP request/response modely
 │   ├── application/                 # Use casy, fasáda a její implementace
 │   │   ├── dto/                     # Aplikační vstupy a výstupy
@@ -74,6 +75,7 @@ Detail požadavků, odpovědí a stavových kódů je v [dokumentaci REST API](.
 - `GroupFacade` / `GroupFacadeImpl` – use casy založení, detailu a úpravy skupiny, přidání a odebrání člena a přehledu mých skupin, transakce a koordinace ostatních komponent.
 - `GroupAccess` – zjistí ID přihlášeného aktivního uživatele, jeho aktuální roli ve skupině a zda skupinu vůbec smí vidět (`visibleRole`); o tom, co role smí, rozhodují jednotlivé use casy.
 - `GroupMembershipLookupFacade` (`api.access`) / `GroupMembershipLookupFacadeImpl` – veřejný čtecí kontrakt pro jiné moduly: `findAccessLevel(groupId, userId)` vrátí `GroupAccessLevel` `MEMBER`, `PUBLIC_NON_MEMBER`, `PRIVATE_NON_MEMBER`, nebo `UNAVAILABLE` (skupina neexistuje či je zneplatněná). Nevyhazuje výjimku, o přístupu rozhoduje volající, a nic nezapisuje (na rozdíl od `GroupEventAccessFacade` nezvyšuje `version` skupiny). Nezjišťuje, jestli je účet aktivní. Dnes ho používá `sportmeet-discussion`.
+- `GroupCreated` (`api.lifecycle`) – událost o nové skupině pro jiné moduly (ID skupiny, ID zakladatele, čas vzniku). `GroupFacadeImpl` ji zveřejní synchronně uvnitř transakce, až po uložení členství vlastníka, takže výjimka v listeneru zruší i založení skupiny. **Každá cesta, která skupinu vytváří**, ji musí zveřejnit. Dnes na ni `sportmeet-discussion` zakládá diskuzi skupiny; modul skupin o diskuzích neví.
 - `GroupValidator` – ořezání a validace názvu a popisu, výchozí viditelnost.
 - `GroupHistoryRecorder` – zapisuje každou změněnou vlastnost skupiny (`GroupAttributeChanged`) i změnu členství (`MembershipChanged`) do `T_GROUP_HISTORY` ve stejné transakci jako změnu.
 - `GroupRepository.findForMembershipChangeByIdAndValidTrue()` – načte skupinu pro změnu členství s `OPTIMISTIC_FORCE_INCREMENT`: při commitu zvýší a zkontroluje `version` skupiny, takže dvě souběžné změny členů téže skupiny nemohou projít obě. Každá operace, která mění členství, musí skupinu načíst přes tuto metodu, a to jako první načtení skupiny v transakci.
@@ -134,6 +136,7 @@ HTTP POST /api/v1/groups (JSON + CSRF)
   → MembershipRepository.save() → JPA @DomainEvents
   → PostgreSQL: T_GROUP_MEMBERSHIP (stejná transakce)
   → MembershipChanged → GroupHistoryRecorder.on() → INSERT T_GROUP_HISTORY (MEMBERSHIP_STATUS, MEMBERSHIP_ROLE)
+  → GroupCreated → listenery jiných modulů (sportmeet-discussion: INSERT T_DISCUSSION, stejná transakce)
   → CreatedGroup → GroupResponse
   → HTTP 201 Created + Location: /api/v1/groups/{id}
 ```
@@ -142,7 +145,7 @@ Controller zpracovává pouze HTTP kontrakt; kontrola uživatele, validace a zal
 
 Název skupiny se ořízne, nesmí obsahovat řídicí znaky, musí mít aspoň jeden viditelný znak a nejvýše 100 znaků. Popis se také ořízne a smí mít nejvýše 2000 znaků; řídicí znaky kromě konců řádků a tabulátorů odmítne a popis bez viditelného znaku uloží jako `null`. Neuvedená viditelnost se uloží jako `PRIVATE`. Neznámá pole v těle požadavku (např. `ownerId` nebo překlep `visiblity`) vrací `400`, aby klient nepředpokládal, že se použila. V aplikační vrstvě se ověřuje aktivní účet před validací údajů, takže uživatel zablokovaný po přihlášení nemůže skupinu založit.
 
-Skupina, členství vlastníka a jeho záznam v historii se ukládají atomicky. Pokud selže uložení členství nebo historie, transakce zruší i skupinu, takže nevznikne skupina bez vlastníka.
+Skupina, členství vlastníka, jeho záznam v historii a diskuze skupiny se ukládají atomicky. Pokud něco z toho selže, transakce zruší i skupinu, takže nevznikne skupina bez vlastníka ani bez diskuze.
 
 ### Detail skupiny (`GET /api/v1/groups/{id}`)
 
@@ -301,10 +304,11 @@ sequenceDiagram
     Facade->>MemberRepo: save(membership)
     MemberRepo->>DB: INSERT T_GROUP_MEMBERSHIP
     MemberRepo-->>Facade: Membership
+    Facade->>Facade: zveřejní GroupCreated (diskuze vznikne ve stejné transakci)
     Facade-->>Controller: CreatedGroup
     deactivate Facade
     Controller-->>Klient: 201 Created + Location + GroupResponse
-    Note over Facade,DB: Skupina i členství vlastníka jsou součástí jedné transakce
+    Note over Facade,DB: Skupina, členství vlastníka i diskuze jsou součástí jedné transakce
 ```
 
 ### Úprava skupiny a zápis historie

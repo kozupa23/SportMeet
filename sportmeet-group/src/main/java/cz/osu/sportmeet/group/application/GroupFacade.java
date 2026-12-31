@@ -26,7 +26,8 @@ public interface GroupFacade
 {
     /**
      * Founds a group with the signed-in user as its only active {@code OWNER}.
-     * The group and the owner membership are stored atomically.
+     * The group and the owner membership are stored atomically. {@code GroupCreated} is published in the same
+     * transaction, so an exception thrown by its listener cancels the founding.
      *
      * @param login login of the signed-in user, taken from the session
      * @param input group attributes

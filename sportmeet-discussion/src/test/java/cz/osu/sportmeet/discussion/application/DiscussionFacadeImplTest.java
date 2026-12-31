@@ -11,6 +11,7 @@ import cz.osu.sportmeet.discussion.application.exception.DiscussionAccessDeniedE
 import cz.osu.sportmeet.discussion.application.exception.DiscussionCommentNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionNotFoundException;
 import cz.osu.sportmeet.discussion.application.exception.DiscussionThreadNotFoundException;
+import cz.osu.sportmeet.discussion.application.realtime.CommentCreated;
 import cz.osu.sportmeet.discussion.persistence.entity.Discussion;
 import cz.osu.sportmeet.discussion.persistence.entity.DiscussionComment;
 import cz.osu.sportmeet.discussion.persistence.entity.DiscussionThread;
@@ -23,11 +24,14 @@ import cz.osu.sportmeet.user.api.lookup.UserLookupFacade;
 import cz.osu.sportmeet.user.api.lookup.UserSummary;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -50,8 +54,8 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests the discussion use cases: reading the discussion of an event and its comments, founding a thread and
- * adding a comment.
+ * Tests the discussion use cases: reading the discussion of an event and its comments, founding a thread in the
+ * discussion of an event or a group, adding a comment or a reply and announcing them.
  *
  * @author Radek Smiga
  * @since 0.1.0
@@ -66,11 +70,24 @@ class DiscussionFacadeImplTest
     private static final OffsetDateTime CREATED = OffsetDateTime.parse("2026-12-20T17:05:00Z");
 
     private final EventDiscussionAccess access = mock(EventDiscussionAccess.class);
+    private final GroupDiscussionAccess groupAccess = mock(GroupDiscussionAccess.class);
     private final DiscussionRepository discussions = mock(DiscussionRepository.class);
     private final DiscussionThreadRepository threads = mock(DiscussionThreadRepository.class);
     private final DiscussionCommentRepository comments = mock(DiscussionCommentRepository.class);
     private final UserLookupFacade users = mock(UserLookupFacade.class);
-    private final DiscussionFacade facade = new DiscussionFacadeImpl(access, discussions, threads, comments, users);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    private final DiscussionFacade facade =
+            new DiscussionFacadeImpl(access, groupAccess, discussions, threads, comments, users, events);
+
+    /**
+     * Only a stored comment or reply is announced. A test that expects an announcement verifies it itself, so here
+     * nothing may be left: neither for reading and refused writes, nor a second one for the same comment.
+     */
+    @AfterEach
+    void nothingElseIsAnnounced()
+    {
+        verifyNoMoreInteractions(events);
+    }
 
     @Test
     void deniedAccessReadsNoDiscussionData()
@@ -248,13 +265,7 @@ class DiscussionFacadeImplTest
     {
         allowWriteAccess();
         allowDiscussion();
-        when(threads.save(any())).thenAnswer(call ->
-        {
-            DiscussionThread thread = call.getArgument(0);
-            ReflectionTestUtils.setField(thread, "id", THREAD_ID);
-
-            return thread;
-        });
+        storeThreads();
         when(users.findUserSummaries(Set.of(8L))).thenReturn(List.of(new UserSummary(8L, "Petr")));
 
         ThreadSummary result = facade.createThread(LOGIN, GROUP_ID, EVENT_ID, "  Transport \n");
@@ -315,6 +326,78 @@ class DiscussionFacadeImplTest
         verify(threads, never()).save(any());
     }
 
+    /**
+     * An event with the same number as the group has its own discussion, which must not be used.
+     */
+    @Test
+    void createsThreadInTheDiscussionOfTheGroup()
+    {
+        when(groupAccess.requireWriteAccess(LOGIN, GROUP_ID)).thenReturn(8L);
+        Discussion ofTheGroup = discussion(6L);
+        Discussion ofAnEvent = discussion(5L);
+        when(discussions.findByGroupIdAndEventIdIsNullAndValidTrue(GROUP_ID)).thenReturn(List.of(ofTheGroup));
+        when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(GROUP_ID)).thenReturn(List.of(ofAnEvent));
+        storeThreads();
+        when(users.findUserSummaries(Set.of(8L))).thenReturn(List.of(new UserSummary(8L, "Petr")));
+
+        ThreadSummary result = facade.createGroupThread(LOGIN, GROUP_ID, "  Equipment \n");
+
+        ArgumentCaptor<DiscussionThread> saved = ArgumentCaptor.forClass(DiscussionThread.class);
+        verify(threads).save(saved.capture());
+        assertThat(saved.getValue().getDiscussionId()).isEqualTo(6L);
+        assertThat(saved.getValue().getAuthorId()).isEqualTo(8L);
+        assertThat(saved.getValue().getTitle()).isEqualTo("Equipment");
+        assertThat(saved.getValue().isValid()).isTrue();
+        assertThat(result).isEqualTo(new ThreadSummary(THREAD_ID, "Equipment", new UserSummary(8L, "Petr"),
+                saved.getValue().getDataInfo().getCreated()));
+        verifyNoInteractions(access, comments);
+    }
+
+    @Test
+    void deniedAccessToTheGroupWinsOverInvalidTitle()
+    {
+        DiscussionAccessDeniedException denied = DiscussionAccessDeniedException.forContributing();
+        when(groupAccess.requireWriteAccess(LOGIN, GROUP_ID)).thenThrow(denied);
+
+        assertThatThrownBy(() -> facade.createGroupThread(LOGIN, GROUP_ID, null)).isSameAs(denied);
+        verifyNoInteractions(discussions, threads, users);
+    }
+
+    @Test
+    void invalidTitleIsRejectedBeforeLookingForTheDiscussionOfTheGroup()
+    {
+        when(groupAccess.requireWriteAccess(LOGIN, GROUP_ID)).thenReturn(8L);
+
+        assertThatThrownBy(() -> facade.createGroupThread(LOGIN, GROUP_ID, "  "))
+                .isInstanceOf(InvalidInputException.class);
+        verifyNoInteractions(discussions, threads);
+    }
+
+    @Test
+    void groupThreadNeedsAnExistingDiscussionAndCreatesNone()
+    {
+        when(groupAccess.requireWriteAccess(LOGIN, GROUP_ID)).thenReturn(8L);
+        when(discussions.findByGroupIdAndEventIdIsNullAndValidTrue(GROUP_ID)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> facade.createGroupThread(LOGIN, GROUP_ID, "Equipment"))
+                .isInstanceOf(DiscussionNotFoundException.class);
+        verify(discussions, never()).save(any());
+        verifyNoInteractions(threads);
+    }
+
+    @Test
+    void severalValidDiscussionsOfTheGroupStopTheWrite()
+    {
+        when(groupAccess.requireWriteAccess(LOGIN, GROUP_ID)).thenReturn(8L);
+        when(discussions.findByGroupIdAndEventIdIsNullAndValidTrue(GROUP_ID))
+                .thenReturn(List.of(mock(Discussion.class), mock(Discussion.class)));
+
+        assertThatThrownBy(() -> facade.createGroupThread(LOGIN, GROUP_ID, "Equipment"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Group 2 has more than one valid discussion");
+        verifyNoInteractions(threads);
+    }
+
     @Test
     void addsTopLevelCommentToTheThread()
     {
@@ -344,6 +427,7 @@ class DiscussionFacadeImplTest
         // The database keeps microseconds; a finer time would differ from the one returned by the list.
         assertThat(createdAt.getNano() % 1000).isZero();
         verify(threads, never()).save(any());
+        verify(events).publishEvent(new CommentCreated(EVENT_ID, 5L, result));
     }
 
     @Test
@@ -417,6 +501,21 @@ class DiscussionFacadeImplTest
         assertThat(result).isEqualTo(new CommentView(42L, THREAD_ID, 41L, "Here", new UserSummary(8L, "Petr"),
                 createdAt, 0));
         assertThat(createdAt.getNano() % 1000).isZero();
+        verify(events).publishEvent(new CommentCreated(EVENT_ID, 5L, result));
+    }
+
+    @Test
+    void commentThatCannotBeStoredIsNotAnnounced()
+    {
+        allowWriteAccess();
+        allowDiscussion();
+        when(threads.findByIdAndDiscussionIdAndValidTrue(THREAD_ID, 5L))
+                .thenReturn(Optional.of(mock(DiscussionThread.class)));
+        DataIntegrityViolationException failure = new DataIntegrityViolationException("Simulated failure");
+        when(comments.save(any())).thenThrow(failure);
+
+        assertThatThrownBy(() -> facade.createComment(LOGIN, GROUP_ID, EVENT_ID, THREAD_ID, "Where?"))
+                .isSameAs(failure);
     }
 
     @Test
@@ -489,9 +588,30 @@ class DiscussionFacadeImplTest
 
     private void allowDiscussion()
     {
-        Discussion discussion = mock(Discussion.class);
-        when(discussion.getId()).thenReturn(5L);
+        Discussion discussion = discussion(5L);
         when(discussions.findByEventIdAndGroupIdIsNullAndValidTrue(EVENT_ID)).thenReturn(List.of(discussion));
+    }
+
+    /**
+     * Simulates the database assigning the identifier of a stored thread.
+     */
+    private void storeThreads()
+    {
+        when(threads.save(any())).thenAnswer(call ->
+        {
+            DiscussionThread thread = call.getArgument(0);
+            ReflectionTestUtils.setField(thread, "id", THREAD_ID);
+
+            return thread;
+        });
+    }
+
+    private static Discussion discussion(long id)
+    {
+        Discussion discussion = mock(Discussion.class);
+        when(discussion.getId()).thenReturn(id);
+
+        return discussion;
     }
 
     private static DiscussionComment comment(long id, long authorId)
