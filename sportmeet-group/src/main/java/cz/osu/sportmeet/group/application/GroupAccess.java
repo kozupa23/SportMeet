@@ -93,4 +93,17 @@ public class GroupAccess
 
         return role;
     }
+
+    /**
+     * Locks the active account for a protected write.
+     *
+     * @param login authenticated login
+     * @return active user identifier
+     */
+    public Long lockActiveUserId(String login)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+
+        return userLookupFacade.lockActiveUserId(login).orElseThrow(InactiveUserException::new);
+    }
 }

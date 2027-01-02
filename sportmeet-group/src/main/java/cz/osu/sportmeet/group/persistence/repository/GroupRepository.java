@@ -1,5 +1,6 @@
 package cz.osu.sportmeet.group.persistence.repository;
 
+import cz.osu.sportmeet.group.domain.MembershipStatus;
 import cz.osu.sportmeet.group.persistence.entity.Group;
 import jakarta.persistence.LockModeType;
 import org.jspecify.annotations.NullMarked;
@@ -7,8 +8,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -21,6 +25,17 @@ import java.util.Optional;
 @NullMarked
 public interface GroupRepository extends JpaRepository<Group, Long>
 {
+    /**
+     * Returns valid groups with a current membership of the given user.
+     */
+    @Query("""
+            select g from Group g where g.valid = true and exists
+            (select m.id from Membership m where m.groupId = g.id and m.userId = :userId
+            and m.valid = true and m.status = :status)
+            """)
+    List<Group> findValidGroupsForMember(@Param("userId") Long userId,
+                                         @Param("status") MembershipStatus status);
+
     /**
      * Finds a technically valid group; invalidated groups are not available for regular use.
      *
@@ -56,4 +71,13 @@ public interface GroupRepository extends JpaRepository<Group, Long>
      */
     @Lock(LockModeType.OPTIMISTIC_FORCE_INCREMENT)
     Optional<Group> findForMembershipChangeByIdAndValidTrue(Long id);
+
+    /**
+     * Checks the group version at commit without incrementing it.
+     *
+     * @param id group identifier
+     * @return valid group
+     */
+    @Lock(LockModeType.OPTIMISTIC)
+    Optional<Group> findForAttendanceByIdAndValidTrue(Long id);
 }

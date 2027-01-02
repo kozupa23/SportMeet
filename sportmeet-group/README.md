@@ -244,7 +244,16 @@ Skupina se načítá jako první v transakci přes `findForMembershipChangeByIdA
 
 Oprávnění plynoucí z členství se vyhodnocuje z aktuálního členství v databázi při každém požadavku (`GroupAccess`, `MembershipRepository`); nic se necachuje a neexistují žádné realtime kanály. Odebraný uživatel proto okamžitě ztrácí přístup, i když zůstává přihlášený: soukromá skupina mu vrací `404`, u veřejné vidí jen základní údaje a skupina mizí z přehledu „moje skupiny“. Jeho účet, session ani členství v jiných skupinách se nemění. Kód se kvůli tomu neměnil, chování pokrývají testy.
 
-Budoucí moduly (akce, diskuze, notifikace a dobrovolný odchod LEAVE) musí aktuální členství ověřovat přes veřejný kontrakt v `group.api.access` (uvnitř modulu `GroupAccess`), ne vlastní kopií dat. Čtení diskuzí i zápis do nich to tak dělá přes `GroupMembershipLookupFacade`. Dopady odebrání člena na ně (například na organizované akce, účast, diskuzní příspěvky a notifikace) se schvalují v use casech těchto modulů; tato story je neimplementuje.
+Ostatní moduly (akce, diskuze, notifikace) a budoucí dobrovolný odchod (LEAVE) musí aktuální členství ověřovat přes veřejný kontrakt
+v `group.api.access` (uvnitř modulu `GroupAccess`), ne vlastní kopií dat. Čtení diskuzí i zápis do nich to tak dělá přes
+`GroupMembershipLookupFacade`. Dopady na organizované akce, diskuzní příspěvky a notifikace se řeší v příslušných use casech.
+
+Při odebrání člena se synchronně zveřejní veřejná událost `GroupMembershipEnded` z `group.api.lifecycle`. Modul `sportmeet-event` ji
+zpracuje ve stejné transakci a zneplatní odpovědi člena na budoucí platné akce ve stavu `PLANNED`, i po uzávěrce. Historické účasti
+se zachovají. Pokud zpracování selže, vrátí se zpět i ukončení členství. Modul group kvůli tomu nezávisí na modulu event.
+
+`GroupEventAccessFacade` poskytuje `requireAttendanceReadPermission` a `requireAttendanceWritePermission`. Obě metody vracejí ID
+oprávněného aktivního člena; zápis navíc koordinuje souběh pomocí zámku účtu a kontroly verze skupiny.
 
 ### Moje skupiny (`GET /api/v1/users/me/groups`)
 

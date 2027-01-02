@@ -5,33 +5,35 @@ odkazy REST_API: 1
 
 ## Přehled endpointů
 
-| Metoda | Cesta                                  | Modul                 | Přihlášení | CSRF        | Úspěch              |
-|--------|----------------------------------------|-----------------------|------------|-------------|---------------------|
-| GET    | `/api/v1/auth/csrf`                    | app                   | ne         | ne          | 200 JSON            |
-| POST   | `/api/v1/auth/password-reset-requests` | app/user              | ne         | **ano**     | 202 bez těla        |
-| POST   | `/api/v1/auth/password-reset`          | app/user              | ne         | **ano**     | 204 bez těla        |
-| POST   | `/api/v1/auth/login`                   | app / Spring Security | ne         | **ano**     | 204 bez těla        |
-| POST   | `/api/v1/auth/logout`                  | app / Spring Security | ano*       | **ano**     | 204 bez těla        |
-| GET    | `/api/v1/auth/session`                 | app                   | ano        | ne          | 200 JSON            |
-| POST   | `/api/v1/users`                        | user                  | ne         | **výjimka** | 201 JSON + Location |
-| GET    | `/api/v1/users/me`                     | user                  | ano        | ne          | 200 JSON            |
-| PATCH  | `/api/v1/users/me`                     | user                  | ano        | **ano**     | 200 JSON            |
-| GET    | `/api/v1/users/me/history`             | user                  | ano        | ne          | 200 JSON            |
-| POST   | `/api/v1/groups`                       | group                 | ano        | **ano**     | 201 JSON + Location |
-| GET    | `/api/v1/groups/{id}`                  | group                 | ano        | ne          | 200 JSON            |
-| PATCH  | `/api/v1/groups/{id}`                  | group                 | ano        | **ano**     | 200 JSON            |
-| POST   | `/api/v1/groups/{id}/members`          | group                 | ano        | **ano**     | 201 JSON            |
-| DELETE | `/api/v1/groups/{id}/members/{userId}` | group                 | ano        | **ano**     | 200 JSON            |
-| GET    | `/api/v1/users/me/groups`              | group                 | ano        | ne          | 200 JSON            |
-| POST | `/api/v1/groups/{id}/members` | group | ano | **ano** | 201 JSON |
-| GET | `/api/v1/users/me/groups` | group | ano | ne | 200 JSON |
-| GET | `/api/v1/groups/{groupId}/events/{eventId}` | event | ano | ne | 200 JSON |
-| POST | `/api/v1/groups/{groupId}/events` | event | ano | **ano** | 201 JSON + Location |
-| GET | `/api/v1/groups/{groupId}/events/{eventId}/discussion` | discussion | ano | ne | 200 JSON |
-| GET | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments` | discussion | ano | ne | 200 JSON |
-| POST | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads` | discussion | ano | **ano** | 201 JSON + Location |
-| POST | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments` | discussion | ano | **ano** | 201 JSON |
-| POST | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments/{commentId}/replies` | discussion | ano | **ano** | 201 JSON |
+| Metoda | Cesta                                                                                                  | Modul                 | Přihlášení | CSRF        | Úspěch              |
+|--------|--------------------------------------------------------------------------------------------------------|-----------------------|------------|-------------|---------------------|
+| GET    | `/api/v1/auth/csrf`                                                                                    | app                   | ne         | ne          | 200 JSON            |
+| POST   | `/api/v1/auth/password-reset-requests`                                                                 | app/user              | ne         | **ano**     | 202 bez těla        |
+| POST   | `/api/v1/auth/password-reset`                                                                          | app/user              | ne         | **ano**     | 204 bez těla        |
+| POST   | `/api/v1/auth/login`                                                                                   | app / Spring Security | ne         | **ano**     | 204 bez těla        |
+| POST   | `/api/v1/auth/logout`                                                                                  | app / Spring Security | ano*       | **ano**     | 204 bez těla        |
+| GET    | `/api/v1/auth/session`                                                                                 | app                   | ano        | ne          | 200 JSON            |
+| POST   | `/api/v1/users`                                                                                        | user                  | ne         | **výjimka** | 201 JSON + Location |
+| GET    | `/api/v1/users/me`                                                                                     | user                  | ano        | ne          | 200 JSON            |
+| PATCH  | `/api/v1/users/me`                                                                                     | user                  | ano        | **ano**     | 200 JSON            |
+| GET    | `/api/v1/users/me/history`                                                                             | user                  | ano        | ne          | 200 JSON            |
+| POST   | `/api/v1/groups`                                                                                       | group                 | ano        | **ano**     | 201 JSON + Location |
+| GET    | `/api/v1/groups/{id}`                                                                                  | group                 | ano        | ne          | 200 JSON            |
+| PATCH  | `/api/v1/groups/{id}`                                                                                  | group                 | ano        | **ano**     | 200 JSON            |
+| POST   | `/api/v1/groups/{id}/members`                                                                          | group                 | ano        | **ano**     | 201 JSON            |
+| DELETE | `/api/v1/groups/{id}/members/{userId}`                                                                 | group                 | ano        | **ano**     | 200 JSON            |
+| GET    | `/api/v1/users/me/groups`                                                                              | group                 | ano        | ne          | 200 JSON            |
+| POST   | `/api/v1/groups/{id}/members`                                                                          | group                 | ano        | **ano**     | 201 JSON            |
+| GET    | `/api/v1/users/me/groups`                                                                              | group                 | ano        | ne          | 200 JSON            |
+| GET    | `/api/v1/groups/{groupId}/events/{eventId}`                                                            | event                 | ano        | ne          | 200 JSON            |
+| POST   | `/api/v1/groups/{groupId}/events`                                                                      | event                 | ano        | **ano**     | 201 JSON + Location |
+| GET    | `/api/v1/groups/{groupId}/events/{eventId}/attendance`                                                 | event                 | ano        | ne          | 200 JSON            |
+| PUT    | `/api/v1/groups/{groupId}/events/{eventId}/attendance/me`                                              | event                 | ano        | **ano**     | 200 JSON            |
+| GET    | `/api/v1/groups/{groupId}/events/{eventId}/discussion`                                                 | discussion            | ano        | ne          | 200 JSON            |
+| GET    | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments`                     | discussion            | ano        | ne          | 200 JSON            |
+| POST   | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads`                                         | discussion            | ano        | **ano**     | 201 JSON + Location |
+| POST   | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments`                     | discussion            | ano        | **ano**     | 201 JSON            |
+| POST   | `/api/v1/groups/{groupId}/events/{eventId}/discussion/threads/{threadId}/comments/{commentId}/replies` | discussion            | ano        | **ano**     | 201 JSON            |
 
 
 *Odhlášení je bezpečnostní operace nad aktuální session; jeho přesná odezva bez platného přihlášení závisí na zpracování Spring Security a není samostatně deklarována controllerem. Pro FE doporučujeme volat ho z přihlášeného stavu.*
@@ -39,7 +41,10 @@ odkazy REST_API: 1
 ## Společné konvence
 
 - **Autentizace:** session cookie `SESSION` (Spring Session JDBC). Prohlížeč musí zachovat cookie mezi požadavky. Na frontendu typicky `fetch(url, { credentials: 'include' })`; při jiné origin konfiguraci je nutné správně nastavit CORS a cookie policy. Backend sám teď CORS explicitně nenastavuje.
-- **CSRF:** načíst `GET /api/v1/auth/csrf`, převzít `headerName` a `token` a připojit je jako HTTP header při přihlášení, odhlášení, aktualizaci profilu, založení a úpravě skupiny, přidání a odebrání člena, vytvoření sportovní akce, založení diskuzního vlákna, přidání komentáře a odpovědi na komentář. Registrace `POST /api/v1/users` je aktuálně z CSRF vyňata. Token se může změnit po přihlášení/odhlášení; pak ho znovu načíst.
+- **CSRF:** načíst `GET /api/v1/auth/csrf`, převzít `headerName` a `token` a připojit je jako HTTP header při přihlášení, odhlášení,
+  aktualizaci profilu, založení a úpravě skupiny, přidání a odebrání člena, vytvoření sportovní akce, uložení vlastní odpovědi na
+  účast, založení diskuzního vlákna, přidání komentáře a odpovědi na komentář. Registrace `POST /api/v1/users` je aktuálně z CSRF
+  vyňata. Token se může změnit po přihlášení/odhlášení; pak ho znovu načíst.
 - **Content-Type:** běžné JSON requesty `application/json`. **Přihlášení je výjimka**: `application/x-www-form-urlencoded`, parametry `login` a `password`.
 - **Časy:** JSON datumy jsou serializované `OffsetDateTime`, tedy ISO-8601 s offsetem, např. `2026-11-23T19:30:00Z`. `updatedAt` může být `null`.
 - **Chybové odpovědi:** validační/konfliktní chyby z `sportmeet-user` a validační, autorizační, „nenalezeno“ a konfliktní chyby z `sportmeet-group` mají formát Spring `ProblemDetail` (typicky `type`, `title`, `status`, `detail`, případně `instance`). Bezpečnostní `401/403` a neúspěšné přihlášení mohou mít **prázdné tělo**. FE nesmí automaticky předpokládat JSON u všech chyb.
@@ -651,7 +656,12 @@ Pořadí kontrol (záměrně, aby se neoprávněný nic nedozvěděl): přihlá�
 
 **Co se stane s daty.** Řádek členství se fyzicky nemaže: stav `ACTIVE` se změní na `ENDED`, vyplní se `ENDED_AT` a členství zůstane technicky platné; role, skupina, uživatel a čas vzniku se nemění. Vznikne právě jeden záznam historie. Účet odebraného uživatele ani jeho členství v jiných skupinách se nemění. Dva souběžné pokusy odebrat téhož člena nikdy neuspějí oba: druhý skončí `409` (`Group modified concurrently`, nebo `Membership already ended`, přijde-li až po dokončení prvního). Odebraného uživatele lze později přidat znovu (sekce 12): vznikne nové členství a staré zůstane jako historie.
 
-**Dopad na přístup odebraného.** Oprávnění se vyhodnocuje z aktuálního členství při každém požadavku, takže odebraný uživatel ztrácí oprávnění plynoucí z členství okamžitě, i když zůstává přihlášený. Soukromá skupina mu vrací `404`, u veřejné skupiny vidí jen základní údaje (`myRole` a `members` jsou `null`) a skupina zmizí z přehledu „moje skupiny“ (sekce 13). Jeho session, účet i ostatní skupiny dál fungují. Ztrácí i možnost číst diskuze u akcí skupiny a psát do nich (sekce 16). Dopady na akce, diskuzní příspěvky a notifikace zatím nejsou implementované.
+**Dopad na přístup odebraného.** Oprávnění se vyhodnocuje z aktuálního členství při každém požadavku, takže odebraný uživatel ztrácí
+oprávnění plynoucí z členství okamžitě, i když zůstává přihlášený. Soukromá skupina mu vrací `404`, u veřejné skupiny vidí jen
+základní údaje (`myRole` a `members` jsou `null`) a skupina zmizí z přehledu „moje skupiny“ (sekce 13). Jeho session, účet i ostatní
+skupiny dál fungují. Ztrácí i možnost číst diskuze u akcí skupiny a psát do nich (sekce 16). Odpovědi odebraného člena na budoucí
+platné akce ve stavu `PLANNED` se ve stejné transakci zneplatní (`valid = false`), i po uzávěrce. Tím se uvolní místa; historické
+účasti zůstávají zachovány. Dopady na diskuzní příspěvky a notifikace zatím nejsou implementované.
 
 ## 15. Detail sportovní akce
 
@@ -924,6 +934,100 @@ Chybějící `title` nebo `content` se tedy hlásí až po kontrole přístupu: 
 
 `content` komentáře, `title` vlákna, `eventTitle` i `displayName` jsou **nedůvěryhodný text od uživatelů**. API je vrací tak, jak jsou uložené, bez escapování a bez odstraňování HTML. Vykreslujte je jako prostý text (v Reactu běžné `{comment.content}`), nikdy přes `dangerouslySetInnerHTML` ani `innerHTML`.
 
+## 17. Účast na sportovní akci (UC-06)
+
+### Přehled účasti
+
+**GET** `/api/v1/groups/{groupId}/events/{eventId}/attendance` · vyžaduje přihlášení · bez CSRF a request body.
+
+Přístup má každý aktivní člen platné skupiny (`OWNER`, `SECONDARY_OWNER`, `MEMBER`), i pokud sám není potvrzeným účastníkem. Akce
+musí být platná a patřit do uvedené skupiny. Číst lze i po uzávěrce a u akcí `CANCELLED` nebo `COMPLETED`. Odpověď má
+`Cache-Control: no-store`.
+
+**200 OK**:
+
+```json
+{
+  "eventId": 105,
+  "myResponse": "NOT_GOING",
+  "myRespondedAt": "2027-01-02T15:30:00Z",
+  "totalGoing": 2,
+  "capacityLimit": 10,
+  "participants": [
+    { "userId": 17, "displayName": "Pavel" },
+    { "userId": 23, "displayName": "Radek" }
+  ]
+}
+```
+
+| Pole            | Typ            | Popis                                                               |
+|-----------------|----------------|---------------------------------------------------------------------|
+| `eventId`       | integer        | ID konkrétního termínu                                              |
+| `myResponse`    | string / null  | `GOING`, `NOT_GOING` nebo `null`, pokud není platná vlastní odpověď |
+| `myRespondedAt` | string / null  | čas vlastní odpovědi v ISO-8601, jinak `null`                       |
+| `totalGoing`    | integer        | počet platných odpovědí `GOING`                                     |
+| `capacityLimit` | integer / null | maximální kapacita, `null` znamená bez limitu                       |
+| `participants`  | array          | potvrzení účastníci, pouze `userId` a `displayName`                 |
+
+Seznam je úplný, bez stránkování, řazený podle zobrazovaného jména a následně ID. Jeho velikost odpovídá `totalGoing`. Pokud nikdo
+nepotvrdil účast, vrací se `0` a `[]`. Technická chyba se nevydává za prázdný seznam. GET nemění odpovědi ani obsazenost.
+
+### Vytvoření nebo změna vlastní odpovědi
+
+**PUT** `/api/v1/groups/{groupId}/events/{eventId}/attendance/me` · vyžaduje přihlášení a CSRF · JSON.
+
+| Pole       | Typ    | Povinné | Pravidla                 |
+|------------|--------|---------|--------------------------|
+| `response` | string | ano     | `GOING` nebo `NOT_GOING` |
+
+```json
+{ "response": "GOING" }
+```
+
+**200 OK** (první odpověď i změna, `Cache-Control: no-store`):
+
+```json
+{
+  "eventId": 105,
+  "response": "GOING",
+  "respondedAt": "2027-01-02T15:35:00Z",
+  "totalGoing": 3,
+  "capacityLimit": 10
+}
+```
+
+Identita se získává z autentizované session, nikoli z requestu. Odpovídat lze pouze na platnou akci `PLANNED` před uzávěrkou podle
+serverového času. `NOT_GOING` lze uložit i při plné kapacitě; přechod z `GOING` na `NOT_GOING` uvolní místo. Opakování stejné platné
+odpovědi nemění čas odpovědi ani obsazenost, ale stále podléhá autorizaci, stavu a uzávěrce. Při odmítnutí zůstává původní odpověď
+zachována.
+
+### Chyby
+
+| Stav | Příčina                                                                                  |
+|------|------------------------------------------------------------------------------------------|
+| 400  | nečíselné ID, neplatný JSON, chybějící nebo nepodporovaná odpověď                        |
+| 401  | nepřihlášený uživatel                                                                    |
+| 403  | neaktivní účet, nečlen PUBLIC skupiny nebo chybějící či neplatný CSRF při PUT            |
+| 404  | skupina neexistuje, je neplatná či skrytá; akce neexistuje, je neplatná nebo patří jinam |
+| 409  | stav akce, uzávěrka, vyčerpaná kapacita nebo souběžná změna                              |
+| 500  | neočekávaná technická chyba                                                              |
+
+Business konflikty mají `ProblemDetail` s `title` = `Attendance conflict` a rozšiřujícím polem `code`:
+
+| `code`                         | Význam               |
+|--------------------------------|----------------------|
+| `ATTENDANCE_EVENT_STATE`       | akce není `PLANNED`  |
+| `ATTENDANCE_DEADLINE_PASSED`   | uzávěrka již nastala |
+| `ATTENDANCE_CAPACITY_EXCEEDED` | není volné místo     |
+
+Souběhové konflikty používají stávající mapování chyb; bezpečnostní chyby nemusí mít JSON tělo.
+
+### Upozornění pro frontend
+
+Detail akce a účast se načítají samostatně. Po úspěšném PUT lze použít vrácenou vlastní odpověď a počet, pro aktuální seznam znovu
+zavolat GET attendance. Samostatné požadavky netvoří jeden společný databázový snapshot. SSE ani WebSocket nejsou implementovány.
+Při ukončení členství se odpovědi na budoucí platné `PLANNED` akce zneplatní; po návratu do skupiny se automaticky neobnoví.
+
 ## Typický scénář pro frontend a API testy
 
 1. `POST /api/v1/users` → `201` a nový účet `ACTIVE`.
@@ -948,3 +1052,17 @@ Chybějící `title` nebo `content` se tedy hlásí až po kontrole přístupu: 
 ## Údržba dokumentace
 
 Dokumentaci API (`REST_API.md` a `openapi.yaml`) udržovat verzovanou spolu s backendovým kódem. V PR měnícím REST API musí být aktualizována obě místa, testy a případně README modulu. V budoucnu lze zavést `springdoc-openapi` a generovat část specifikace automaticky; aktuálně není součástí projektového kódu. V případě rozporu do jeho odstranění rozhoduje skutečná implementace a integrační testy, nikoli tento dokument.
+
+
+### Stránkované přehledy akcí
+
+- `GET /api/v1/groups/{groupId}/events` – akce konkrétní skupiny.
+- `GET /api/v1/users/me/events` – všechny dostupné akce skupin, ve kterých má přihlášený uživatel aktivní platné členství.
+
+Oba endpointy vyžadují aktivní účet, platnou skupinu a aktivní platné členství (všechny role). Neplatné akce se nezobrazují. Stav akce se pouze čte. Bez CSRF, bez request body, `Cache-Control: no-store`.
+
+Parametry: `page` (od 0, výchozí 0), `size` (1–100, výchozí 20), `status` (`PLANNED`, `CANCELLED`, `COMPLETED`), `from` (včetně), `to` (bez horní hranice samotné), oba časové filtry podle `startsAt` ve formátu ISO 8601 s offsetem, `attendance` (`GOING`, `NOT_GOING`, `UNANSWERED`). Filtry se kombinují pomocí AND. Výchozí řazení `startsAt ASC, id ASC`. Bez filtrů jsou zahrnuty všechny stavy a termíny.
+
+`200` vrací standardní stránku `content`, `page`, `size`, `totalElements`, `totalPages`, i pro prázdný výsledek. Položka obsahuje `id`, `groupId`, `groupName`, `title`, `place`, `startsAt`, `endsAt`, `registrationDeadline`, `status`, `capacityLimit`, `totalGoing`, `myResponse`. `capacityLimit: null` znamená neomezenou kapacitu, `myResponse: null` znamená bez platné odpovědi. Počet zahrnuje pouze platné odpovědi GOING. Úplný detail a seznam účastníků mají vlastní endpointy.
+
+Chyby: `400` neplatné parametry, `401` bez autentizace, `403` neaktivní účet nebo nečlen veřejné skupiny, `404` chybějící, neplatná nebo skrytá skupina (u skupinového endpointu).

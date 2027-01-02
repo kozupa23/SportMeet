@@ -71,4 +71,18 @@ public class UserLookupFacadeImpl implements UserLookupFacade
                 .map(user -> new UserSummary(user.getId(), user.getDisplayName()))
                 .toList();
     }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public Optional<Long> lockActiveUserId(String login)
+    {
+        Preconditions.checkNotNull(login, "login must not be null");
+
+        return userRepository.findForUpdateByLogin(userValidator.normalizeLogin(login))
+                .filter(user -> user.isValid() && user.getState() == UserState.ACTIVE)
+                .map(User::getId);
+    }
 }
