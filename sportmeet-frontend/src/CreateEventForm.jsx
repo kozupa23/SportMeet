@@ -13,6 +13,7 @@ import {
   parseCapacityLimit,
   validateEventForm,
 } from './eventFormUtils';
+import { normalizeEventId, recordKnownEvent } from './eventDetailUtils';
 import './CreateEventForm.css';
 
 const ALLOWED_CREATOR_ROLES = new Set(['OWNER', 'SECONDARY_OWNER']);
@@ -22,6 +23,9 @@ const ROLE_KEYS = {
   SECONDARY_OWNER: 'group.role.SECONDARY_OWNER',
   MEMBER: 'group.role.MEMBER',
 };
+
+const DEFAULT_NO_PERMISSION_MESSAGE =
+  'Pro založení akce musíte být hlavním (OWNER) nebo sekundárním vlastníkem (SECONDARY_OWNER) platné sportovní skupiny.';
 
 function normalizeUserGroups(payload) {
   if (Array.isArray(payload)) return payload;
@@ -166,13 +170,16 @@ export default function CreateEventForm({
   const [authError, setAuthError] = useState(navbarError || '');
   const [fetchedGroups, setFetchedGroups] = useState([]);
   const [groupsError, setGroupsError] = useState('');
-  const [fetchingGroups, setFetchingGroups] = useState(false);
-  const [isGroupPickerOpen, setIsGroupPickerOpen] = useState(
-    Boolean(openPickerOnStart && !targetGroupId)
-  );
+  const [fetchingGroups, setFetchingGroups] = useState(!hasPropGroups && Boolean(initialUser));
+  const [pickerDismissed, setPickerDismissed] = useState(false);
+  const [pickerOpenedManually, setPickerOpenedManually] = useState(false);
 
-  const groups = hasPropGroups ? propGroups : fetchedGroups;
-  const loadingContext = !hasPropGroups && (authLoading || fetchingGroups);
+  const groups = useMemo(() => {
+    if (!user) return [];
+    return hasPropGroups ? propGroups : fetchedGroups;
+  }, [user, hasPropGroups, propGroups, fetchedGroups]);
+
+  const loadingContext = authLoading || (Boolean(user) && !hasPropGroups && fetchingGroups);
 
   const [selectedGroupId, setSelectedGroupId] = useState(
     targetGroupId ? String(targetGroupId) : ''
@@ -191,6 +198,14 @@ export default function CreateEventForm({
     },
     [t]
   );
+
+  const noPermissionMessage = useMemo(() => {
+    const translated = t('event.create.noPermissionForGroup');
+    if (!translated || translated === 'event.create.noPermissionForGroup') {
+      return DEFAULT_NO_PERMISSION_MESSAGE;
+    }
+    return translated;
+  }, [t]);
 
   useEffect(() => {
     let active = true;
@@ -256,6 +271,16 @@ export default function CreateEventForm({
     [groups, user]
   );
 
+  const hasAnyEligibleGroup = eligibleGroups.length > 0;
+
+  const isGroupPickerOpen = Boolean(
+    user &&
+      !loadingContext &&
+      !groupsError &&
+      hasAnyEligibleGroup &&
+      (pickerOpenedManually || (!pickerDismissed && openPickerOnStart && !targetGroupId))
+  );
+
   const effectiveSelectedGroupId = useMemo(() => {
     if (selectedGroupId) {
       return String(selectedGroupId);
@@ -288,6 +313,10 @@ export default function CreateEventForm({
       (activeGroup ? canUserCreateInGroup(activeGroup, user) : false)
   );
 
+  const showStandaloneNoPermissionPage = Boolean(
+    user && !loadingContext && !groupsError && !hasAnyEligibleGroup
+  );
+
   const isDirty = useMemo(
     () =>
       Object.values(formData).some(
@@ -305,7 +334,8 @@ export default function CreateEventForm({
       setUser(null);
       setFetchedGroups([]);
       setSelectedGroupId('');
-      setIsGroupPickerOpen(false);
+      setPickerDismissed(false);
+      setPickerOpenedManually(false);
       setGroupsError('');
       setAuthError('');
       if (typeof handleLogout === 'function') {
@@ -317,13 +347,24 @@ export default function CreateEventForm({
     }
   }
 
+  const handleCloseGroupPicker = () => {
+    setPickerDismissed(true);
+    setPickerOpenedManually(false);
+  };
+
+  const handleOpenGroupPicker = () => {
+    setPickerDismissed(false);
+    setPickerOpenedManually(true);
+  };
+
   const handleSelectGroupFromModal = (group) => {
     const id = getGroupId(group);
     if (id !== undefined && id !== null) {
       setSelectedGroupId(String(id));
       setSubmitError('');
     }
-    setIsGroupPickerOpen(false);
+    setPickerDismissed(true);
+    setPickerOpenedManually(false);
   };
 
   const handleChange = (e) => {
@@ -378,7 +419,7 @@ export default function CreateEventForm({
     }
 
     if (!resolvedGroupId || !hasPermissionInTargetGroup) {
-      setSubmitError(t('event.create.noPermissionForGroup'));
+      setSubmitError(noPermissionMessage);
       return;
     }
 
@@ -389,12 +430,21 @@ export default function CreateEventForm({
     setPending(true);
     try {
       const result = await createEvent(resolvedGroupId, formData);
-      setCreatedEvent(
-        result ?? {
-          title: formData.title.trim(),
-          place: formData.place.trim(),
-        }
-      );
+      const normalizedCreated = {
+        ...(result && typeof result === 'object' ? result : {}),
+        id: normalizeEventId(result) ?? null,
+        groupId: resolvedGroupId,
+        groupName: activeGroupName,
+        title: result?.title || formData.title.trim(),
+        place: result?.place || formData.place.trim(),
+        startsAt:
+          result?.startsAt ||
+          buildOffsetDateTimeString(formData.startsAtDate, formData.startsAtTime),
+        status: result?.status || 'PLANNED',
+      };
+
+      recordKnownEvent(normalizedCreated);
+      setCreatedEvent(normalizedCreated);
 
       if (typeof onEventCreated === 'function') {
         onEventCreated(result);
@@ -419,7 +469,8 @@ export default function CreateEventForm({
     activeGroup?.title ||
     (resolvedGroupId ? `${t('event.create.groupFallbackPrefix')} #${resolvedGroupId}` : '');
 
-  const pickerGroups = eligibleGroups.length > 0 ? eligibleGroups : groups;
+  const pickerGroups = eligibleGroups;
+  const createdEventId = createdEvent ? normalizeEventId(createdEvent) : null;
 
   return (
     <div className="dashboard-layout registration-layout" data-testid="create-event-container">
@@ -431,422 +482,448 @@ export default function CreateEventForm({
       />
 
       <main className="dashboard-main register-main-content">
-        <div className="register-card event-create-card">
-          {createdEvent ? (
-            <div className="group-success-screen" data-testid="event-created-confirmation">
-              <div className="group-success-icon" aria-hidden="true">✓</div>
-              <h2>{t('event.create.successTitle')}</h2>
-              <p className="subtitle">
-                {t('event.create.successDescPrefix')}{' '}
-                <strong>{createdEvent.title || formData.title.trim()}</strong>{' '}
-                {t('event.create.successDescInGroup')}{' '}
-                <strong>{activeGroupName}</strong>{' '}
-                {t('event.create.successDescSuffix')}
-              </p>
-
+        {showStandaloneNoPermissionPage ? (
+          <div className="event-no-permission-card" data-testid="event-no-permission-page">
+            <div className="event-no-permission-box" role="alert">
+              <p className="event-no-permission-text">{noPermissionMessage}</p>
               <button
                 type="button"
-                className="submit-btn"
-                onClick={() =>
-                  resolvedGroupId ? navigate(`/groups/${resolvedGroupId}`) : navigate('/')
-                }
-                data-testid="go-to-group-after-event-btn"
+                className="event-no-permission-back-btn"
+                onClick={() => navigate('/')}
+                data-testid="no-permission-back-btn"
               >
-                {t('event.create.goToGroup')}
+                {t('common.backToDashboard')}
               </button>
+            </div>
+          </div>
+        ) : (
+          <div className="register-card event-create-card">
+            {createdEvent ? (
+              <div className="group-success-screen" data-testid="event-created-confirmation">
+                <div className="group-success-icon" aria-hidden="true">✓</div>
+                <h2>{t('event.create.successTitle')}</h2>
+                <p className="subtitle">
+                  {t('event.create.successDescPrefix')}{' '}
+                  <strong>{createdEvent.title || formData.title.trim()}</strong>{' '}
+                  {t('event.create.successDescInGroup')}{' '}
+                  <strong>{activeGroupName}</strong>{' '}
+                  {t('event.create.successDescSuffix')}
+                </p>
 
-              <div className="group-success-secondary-actions">
+                {createdEventId && resolvedGroupId && (
+                  <button
+                    type="button"
+                    className="submit-btn"
+                    onClick={() =>
+                      navigate(`/groups/${resolvedGroupId}/events/${createdEventId}`)
+                    }
+                    data-testid="go-to-event-detail-btn"
+                  >
+                    {t('event.create.goToDetail')}
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  className="group-secondary-link-btn"
-                  onClick={handleResetForAnother}
-                  data-testid="create-another-event-btn"
+                  className={createdEventId && resolvedGroupId ? 'event-cancel-btn' : 'submit-btn'}
+                  onClick={() =>
+                    resolvedGroupId ? navigate(`/groups/${resolvedGroupId}`) : navigate('/')
+                  }
+                  data-testid="go-to-group-after-event-btn"
                 >
-                  {t('event.create.createAnother')}
+                  {t('event.create.goToGroup')}
                 </button>
+
+                <div className="group-success-secondary-actions">
+                  <button
+                    type="button"
+                    className="group-secondary-link-btn"
+                    onClick={handleResetForAnother}
+                    data-testid="create-another-event-btn"
+                  >
+                    {t('event.create.createAnother')}
+                  </button>
+                </div>
               </div>
-            </div>
-          ) : (
-            <>
-              <span className="auth-eyebrow">{t('event.create.eyebrow')}</span>
-              <h2>{t('event.create.title')}</h2>
-              <p className="subtitle">{t('event.create.subtitle')}</p>
+            ) : (
+              <>
+                <p className="event-form-eyebrow">{t('event.create.eyebrow')}</p>
+                <h2>{t('event.create.title')}</h2>
+                <p className="subtitle">{t('event.create.subtitle')}</p>
 
-              {!user && !authLoading && (
-                <div className="group-auth-notice" role="status">
-                  <span>{t('event.create.loginRequiredNotice')}</span>
-                  <button
-                    type="button"
-                    className="group-inline-link-btn"
-                    onClick={() => setIsLoginOpen(true)}
-                  >
-                    {t('common.signIn')}
-                  </button>
-                </div>
-              )}
+                {!user && !authLoading && (
+                  <div className="group-auth-notice" role="status">
+                    <span>{t('event.create.loginRequiredNotice')}</span>
+                    <button
+                      type="button"
+                      className="group-inline-link-btn"
+                      onClick={() => setIsLoginOpen(true)}
+                    >
+                      {t('common.signIn')}
+                    </button>
+                  </div>
+                )}
 
-              {loadingContext ? (
-                <p className="event-status-text" role="status">
-                  {t('common.loading')}
-                </p>
-              ) : groupsError ? (
-                <div className="group-auth-notice" role="alert" data-testid="event-groups-error">
-                  <span>{groupsError}</span>
-                </div>
-              ) : user && !hasPermissionInTargetGroup ? (
-                <div className="group-auth-notice" role="alert" data-testid="event-no-permission-notice">
-                  <span>{t('event.create.noPermissionForGroup')}</span>
-                  <button
-                    type="button"
-                    className="group-inline-link-btn"
-                    onClick={() => navigate('/')}
-                  >
-                    {t('common.backToDashboard')}
-                  </button>
-                </div>
-              ) : null}
+                {loadingContext ? (
+                  <p className="event-status-text" role="status">
+                    {t('common.loading')}
+                  </p>
+                ) : groupsError ? (
+                  <div className="group-auth-notice" role="alert" data-testid="event-groups-error">
+                    <span>{groupsError}</span>
+                  </div>
+                ) : user && !hasPermissionInTargetGroup ? (
+                  <div className="group-auth-notice" role="alert" data-testid="event-no-permission-notice">
+                    <span>{noPermissionMessage}</span>
+                    <button
+                      type="button"
+                      className="group-inline-link-btn"
+                      onClick={() => navigate('/')}
+                    >
+                      {t('common.backToDashboard')}
+                    </button>
+                  </div>
+                ) : null}
 
-              {submitError && (
-                <p className="field-error event-submit-error" role="alert">
-                  {submitError}
-                </p>
-              )}
+                {submitError && (
+                  <p className="field-error event-submit-error" role="alert">
+                    {submitError}
+                  </p>
+                )}
 
-              <form noValidate onSubmit={handleSubmit} data-testid="create-event-form">
-                <div className="event-form-grid">
-                  <div className="event-form-col">
-                    <div className="form-group event-form-group-group">
-                      <label htmlFor="event-group-field">
-                        {t('event.create.groupFieldLabel')}
-                      </label>
-                      <div className="event-group-field-row">
+                <form noValidate onSubmit={handleSubmit} data-testid="create-event-form">
+                  <div className="event-form-grid">
+                    <div className="event-form-col">
+                      <div className="form-group event-form-group-group">
+                        <label htmlFor="event-group-field">
+                          {t('event.create.groupFieldLabel')}
+                        </label>
+                        <div className="event-group-field-row">
+                          <input
+                            id="event-group-field"
+                            type="text"
+                            readOnly
+                            value={activeGroupName}
+                            placeholder={t('event.create.groupFieldPlaceholder')}
+                            disabled={!user || pending}
+                            data-testid="input-event-group"
+                          />
+                          {user && eligibleGroups.length > 0 && (
+                            <button
+                              type="button"
+                              className="event-pick-group-btn"
+                              disabled={pending || loadingContext}
+                              onClick={handleOpenGroupPicker}
+                              data-testid="open-event-group-picker-btn"
+                            >
+                              {t('event.create.chooseGroupBtn')}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="form-group event-form-group-title">
+                        <label htmlFor="event-title">{t('event.create.titleLabel')}</label>
                         <input
-                          id="event-group-field"
+                          id="event-title"
                           type="text"
-                          readOnly
-                          value={activeGroupName}
-                          placeholder={t('event.create.groupFieldPlaceholder')}
-                          disabled={!user || pending}
-                          data-testid="input-event-group"
+                          name="title"
+                          maxLength={MAX_TITLE_LENGTH}
+                          placeholder={t('event.create.titlePlaceholder')}
+                          value={formData.title}
+                          disabled={!hasPermissionInTargetGroup || pending}
+                          onBlur={handleBlur}
+                          onChange={handleChange}
+                          aria-invalid={Boolean(touched.title && fieldErrors.title)}
+                          aria-describedby="event-title-error"
+                          data-testid="input-event-title"
+                          required
                         />
-                        {user && groups.length > 0 && (
-                          <button
-                            type="button"
-                            className="event-pick-group-btn"
-                            disabled={pending || loadingContext}
-                            onClick={() => setIsGroupPickerOpen(true)}
-                            data-testid="open-event-group-picker-btn"
-                          >
-                            {t('event.create.chooseGroupBtn')}
-                          </button>
+                        {touched.title && fieldErrors.title && (
+                          <small className="field-error" id="event-title-error" role="alert">
+                            {fieldErrors.title}
+                          </small>
+                        )}
+                      </div>
+
+                      <div className="form-group event-form-group-place">
+                        <label htmlFor="event-place">{t('event.create.placeLabel')}</label>
+                        <input
+                          id="event-place"
+                          type="text"
+                          name="place"
+                          maxLength={MAX_PLACE_LENGTH}
+                          placeholder={t('event.create.placePlaceholder')}
+                          value={formData.place}
+                          disabled={!hasPermissionInTargetGroup || pending}
+                          onBlur={handleBlur}
+                          onChange={handleChange}
+                          aria-invalid={Boolean(touched.place && fieldErrors.place)}
+                          aria-describedby="event-place-error"
+                          data-testid="input-event-place"
+                          required
+                        />
+                        {touched.place && fieldErrors.place && (
+                          <small className="field-error" id="event-place-error" role="alert">
+                            {fieldErrors.place}
+                          </small>
+                        )}
+                      </div>
+
+                      <div className="form-group event-form-group-description">
+                        <label htmlFor="event-description">
+                          {t('event.create.descriptionLabel')}
+                        </label>
+                        <textarea
+                          id="event-description"
+                          name="description"
+                          rows={4}
+                          maxLength={MAX_DESCRIPTION_LENGTH}
+                          placeholder={t('event.create.descriptionPlaceholder')}
+                          value={formData.description}
+                          disabled={!hasPermissionInTargetGroup || pending}
+                          onBlur={handleBlur}
+                          onChange={handleChange}
+                          aria-invalid={Boolean(touched.description && fieldErrors.description)}
+                          aria-describedby="event-description-help event-description-error"
+                          data-testid="input-event-description"
+                        />
+                        <small className="group-field-help" id="event-description-help">
+                          {t('event.create.descriptionHelp')}
+                        </small>
+                        {touched.description && fieldErrors.description && (
+                          <small className="field-error" id="event-description-error" role="alert">
+                            {fieldErrors.description}
+                          </small>
                         )}
                       </div>
                     </div>
 
-                    <div className="form-group event-form-group-title">
-                      <label htmlFor="event-title">{t('event.create.titleLabel')}</label>
-                      <input
-                        id="event-title"
-                        type="text"
-                        name="title"
-                        maxLength={MAX_TITLE_LENGTH}
-                        placeholder={t('event.create.titlePlaceholder')}
-                        value={formData.title}
-                        disabled={!hasPermissionInTargetGroup || pending}
-                        onBlur={handleBlur}
-                        onChange={handleChange}
-                        aria-invalid={Boolean(touched.title && fieldErrors.title)}
-                        aria-describedby="event-title-error"
-                        data-testid="input-event-title"
-                        required
-                      />
-                      {touched.title && fieldErrors.title && (
-                        <small className="field-error" id="event-title-error" role="alert">
-                          {fieldErrors.title}
-                        </small>
-                      )}
-                    </div>
+                    <div className="event-form-col">
+                      <div className="form-group event-form-group-starts">
+                        <label htmlFor="event-starts-at-date">
+                          {t('event.create.startsAtLabel')}
+                        </label>
+                        <div className="event-datetime-split">
+                          <input
+                            id="event-starts-at-date"
+                            type="date"
+                            name="startsAtDate"
+                            value={formData.startsAtDate}
+                            disabled={!hasPermissionInTargetGroup || pending}
+                            onBlur={() =>
+                              setTouched((prev) => ({ ...prev, startsAt: true }))
+                            }
+                            onChange={handleChange}
+                            aria-invalid={Boolean(touched.startsAt && fieldErrors.startsAt)}
+                            aria-describedby="event-starts-at-error"
+                            data-testid="input-event-starts-at-date"
+                            required
+                          />
+                          <input
+                            id="event-starts-at-time"
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="18:00"
+                            maxLength={5}
+                            name="startsAtTime"
+                            aria-label={`${t('event.create.startsAtLabel')} (24h HH:MM)`}
+                            value={formData.startsAtTime}
+                            disabled={!hasPermissionInTargetGroup || pending}
+                            onBlur={() =>
+                              setTouched((prev) => ({ ...prev, startsAt: true }))
+                            }
+                            onChange={handleChange}
+                            aria-invalid={Boolean(touched.startsAt && fieldErrors.startsAt)}
+                            aria-describedby="event-starts-at-error"
+                            data-testid="input-event-starts-at-time"
+                            required
+                          />
+                        </div>
+                        {touched.startsAt && fieldErrors.startsAt && (
+                          <small className="field-error" id="event-starts-at-error" role="alert">
+                            {fieldErrors.startsAt}
+                          </small>
+                        )}
+                      </div>
 
-                    <div className="form-group event-form-group-place">
-                      <label htmlFor="event-place">{t('event.create.placeLabel')}</label>
-                      <input
-                        id="event-place"
-                        type="text"
-                        name="place"
-                        maxLength={MAX_PLACE_LENGTH}
-                        placeholder={t('event.create.placePlaceholder')}
-                        value={formData.place}
-                        disabled={!hasPermissionInTargetGroup || pending}
-                        onBlur={handleBlur}
-                        onChange={handleChange}
-                        aria-invalid={Boolean(touched.place && fieldErrors.place)}
-                        aria-describedby="event-place-error"
-                        data-testid="input-event-place"
-                        required
-                      />
-                      {touched.place && fieldErrors.place && (
-                        <small className="field-error" id="event-place-error" role="alert">
-                          {fieldErrors.place}
-                        </small>
-                      )}
-                    </div>
+                      <div className="form-group event-form-group-ends">
+                        <label htmlFor="event-ends-at-date">
+                          {t('event.create.endsAtLabel')}
+                        </label>
+                        <div className="event-datetime-split">
+                          <input
+                            id="event-ends-at-date"
+                            type="date"
+                            name="endsAtDate"
+                            value={formData.endsAtDate}
+                            disabled={!hasPermissionInTargetGroup || pending}
+                            onBlur={() =>
+                              setTouched((prev) => ({ ...prev, endsAt: true }))
+                            }
+                            onChange={handleChange}
+                            aria-invalid={Boolean(touched.endsAt && fieldErrors.endsAt)}
+                            aria-describedby="event-ends-at-error"
+                            data-testid="input-event-ends-at-date"
+                            required
+                          />
+                          <input
+                            id="event-ends-at-time"
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="19:30"
+                            maxLength={5}
+                            name="endsAtTime"
+                            aria-label={`${t('event.create.endsAtLabel')} (24h HH:MM)`}
+                            value={formData.endsAtTime}
+                            disabled={!hasPermissionInTargetGroup || pending}
+                            onBlur={() =>
+                              setTouched((prev) => ({ ...prev, endsAt: true }))
+                            }
+                            onChange={handleChange}
+                            aria-invalid={Boolean(touched.endsAt && fieldErrors.endsAt)}
+                            aria-describedby="event-ends-at-error"
+                            data-testid="input-event-ends-at-time"
+                            required
+                          />
+                        </div>
+                        {touched.endsAt && fieldErrors.endsAt && (
+                          <small className="field-error" id="event-ends-at-error" role="alert">
+                            {fieldErrors.endsAt}
+                          </small>
+                        )}
+                      </div>
 
-                    <div className="form-group event-form-group-description">
-                      <label htmlFor="event-description">
-                        {t('event.create.descriptionLabel')}
-                      </label>
-                      <textarea
-                        id="event-description"
-                        name="description"
-                        rows={4}
-                        maxLength={MAX_DESCRIPTION_LENGTH}
-                        placeholder={t('event.create.descriptionPlaceholder')}
-                        value={formData.description}
-                        disabled={!hasPermissionInTargetGroup || pending}
-                        onBlur={handleBlur}
-                        onChange={handleChange}
-                        aria-invalid={Boolean(touched.description && fieldErrors.description)}
-                        aria-describedby="event-description-help event-description-error"
-                        data-testid="input-event-description"
-                      />
-                      <small className="group-field-help" id="event-description-help">
-                        {t('event.create.descriptionHelp')}
-                      </small>
-                      {touched.description && fieldErrors.description && (
-                        <small className="field-error" id="event-description-error" role="alert">
-                          {fieldErrors.description}
+                      <div className="form-group event-form-group-deadline">
+                        <label htmlFor="event-deadline-date">
+                          {t('event.create.deadlineLabel')}
+                        </label>
+                        <div className="event-datetime-split">
+                          <input
+                            id="event-deadline-date"
+                            type="date"
+                            name="deadlineDate"
+                            value={formData.deadlineDate}
+                            disabled={!hasPermissionInTargetGroup || pending}
+                            onBlur={() =>
+                              setTouched((prev) => ({
+                                ...prev,
+                                registrationDeadline: true,
+                              }))
+                            }
+                            onChange={handleChange}
+                            aria-invalid={Boolean(
+                              touched.registrationDeadline && fieldErrors.registrationDeadline
+                            )}
+                            aria-describedby="event-deadline-help event-deadline-error"
+                            data-testid="input-event-deadline-date"
+                            required
+                          />
+                          <input
+                            id="event-deadline-time"
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="18:00"
+                            maxLength={5}
+                            name="deadlineTime"
+                            aria-label={`${t('event.create.deadlineLabel')} (24h HH:MM)`}
+                            value={formData.deadlineTime}
+                            disabled={!hasPermissionInTargetGroup || pending}
+                            onBlur={() =>
+                              setTouched((prev) => ({
+                                ...prev,
+                                registrationDeadline: true,
+                              }))
+                            }
+                            onChange={handleChange}
+                            aria-invalid={Boolean(
+                              touched.registrationDeadline && fieldErrors.registrationDeadline
+                            )}
+                            aria-describedby="event-deadline-help event-deadline-error"
+                            data-testid="input-event-deadline-time"
+                            required
+                          />
+                        </div>
+                        <small className="group-field-help" id="event-deadline-help">
+                          {t('event.create.deadlineHelp')}
                         </small>
-                      )}
+                        {touched.registrationDeadline && fieldErrors.registrationDeadline && (
+                          <small className="field-error" id="event-deadline-error" role="alert">
+                            {fieldErrors.registrationDeadline}
+                          </small>
+                        )}
+                      </div>
+
+                      <div className="form-group event-form-group-capacity">
+                        <label htmlFor="event-capacity-limit">
+                          {t('event.create.capacityLabel')}
+                        </label>
+                        <input
+                          id="event-capacity-limit"
+                          type="number"
+                          min={1}
+                          step={1}
+                          inputMode="numeric"
+                          name="capacityLimit"
+                          placeholder={t('event.create.capacityPlaceholder')}
+                          value={formData.capacityLimit}
+                          disabled={!hasPermissionInTargetGroup || pending}
+                          onBlur={handleBlur}
+                          onChange={handleChange}
+                          aria-invalid={Boolean(touched.capacityLimit && fieldErrors.capacityLimit)}
+                          aria-describedby="event-capacity-help event-capacity-error"
+                          data-testid="input-event-capacity"
+                        />
+                        <small className="group-field-help" id="event-capacity-help">
+                          {t('event.create.capacityHelp')}
+                        </small>
+                        {touched.capacityLimit && fieldErrors.capacityLimit && (
+                          <small className="field-error" id="event-capacity-error" role="alert">
+                            {fieldErrors.capacityLimit}
+                          </small>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="event-form-col">
-                    {/* Začátek akce (24h formát HH:MM) */}
-                    <div className="form-group event-form-group-starts">
-                      <label htmlFor="event-starts-at-date">
-                        {t('event.create.startsAtLabel')}
-                      </label>
-                      <div className="event-datetime-split">
-                        <input
-                          id="event-starts-at-date"
-                          type="date"
-                          name="startsAtDate"
-                          value={formData.startsAtDate}
-                          disabled={!hasPermissionInTargetGroup || pending}
-                          onBlur={() =>
-                            setTouched((prev) => ({ ...prev, startsAt: true }))
-                          }
-                          onChange={handleChange}
-                          aria-invalid={Boolean(touched.startsAt && fieldErrors.startsAt)}
-                          aria-describedby="event-starts-at-error"
-                          data-testid="input-event-starts-at-date"
-                          required
-                        />
-                        <input
-                          id="event-starts-at-time"
-                          type="text"
-                          inputMode="numeric"
-                          placeholder="18:00"
-                          maxLength={5}
-                          name="startsAtTime"
-                          aria-label={`${t('event.create.startsAtLabel')} (24h HH:MM)`}
-                          value={formData.startsAtTime}
-                          disabled={!hasPermissionInTargetGroup || pending}
-                          onBlur={() =>
-                            setTouched((prev) => ({ ...prev, startsAt: true }))
-                          }
-                          onChange={handleChange}
-                          aria-invalid={Boolean(touched.startsAt && fieldErrors.startsAt)}
-                          aria-describedby="event-starts-at-error"
-                          data-testid="input-event-starts-at-time"
-                          required
-                        />
-                      </div>
-                      {touched.startsAt && fieldErrors.startsAt && (
-                        <small className="field-error" id="event-starts-at-error" role="alert">
-                          {fieldErrors.startsAt}
-                        </small>
-                      )}
-                    </div>
+                  <div className="event-form-actions">
+                    <button
+                      type="submit"
+                      className="submit-btn"
+                      disabled={pending || !user || !hasPermissionInTargetGroup}
+                      data-testid="submit-create-event-btn"
+                    >
+                      {pending ? t('event.create.submitting') : t('event.create.submit')}
+                    </button>
 
-                    {/* Konec akce (24h formát HH:MM) */}
-                    <div className="form-group event-form-group-ends">
-                      <label htmlFor="event-ends-at-date">
-                        {t('event.create.endsAtLabel')}
-                      </label>
-                      <div className="event-datetime-split">
-                        <input
-                          id="event-ends-at-date"
-                          type="date"
-                          name="endsAtDate"
-                          value={formData.endsAtDate}
-                          disabled={!hasPermissionInTargetGroup || pending}
-                          onBlur={() =>
-                            setTouched((prev) => ({ ...prev, endsAt: true }))
-                          }
-                          onChange={handleChange}
-                          aria-invalid={Boolean(touched.endsAt && fieldErrors.endsAt)}
-                          aria-describedby="event-ends-at-error"
-                          data-testid="input-event-ends-at-date"
-                          required
-                        />
-                        <input
-                          id="event-ends-at-time"
-                          type="text"
-                          inputMode="numeric"
-                          placeholder="19:30"
-                          maxLength={5}
-                          name="endsAtTime"
-                          aria-label={`${t('event.create.endsAtLabel')} (24h HH:MM)`}
-                          value={formData.endsAtTime}
-                          disabled={!hasPermissionInTargetGroup || pending}
-                          onBlur={() =>
-                            setTouched((prev) => ({ ...prev, endsAt: true }))
-                          }
-                          onChange={handleChange}
-                          aria-invalid={Boolean(touched.endsAt && fieldErrors.endsAt)}
-                          aria-describedby="event-ends-at-error"
-                          data-testid="input-event-ends-at-time"
-                          required
-                        />
-                      </div>
-                      {touched.endsAt && fieldErrors.endsAt && (
-                        <small className="field-error" id="event-ends-at-error" role="alert">
-                          {fieldErrors.endsAt}
-                        </small>
-                      )}
-                    </div>
-
-                    {/* Uzávěrka přihlašování (24h formát HH:MM) */}
-                    <div className="form-group event-form-group-deadline">
-                      <label htmlFor="event-deadline-date">
-                        {t('event.create.deadlineLabel')}
-                      </label>
-                      <div className="event-datetime-split">
-                        <input
-                          id="event-deadline-date"
-                          type="date"
-                          name="deadlineDate"
-                          value={formData.deadlineDate}
-                          disabled={!hasPermissionInTargetGroup || pending}
-                          onBlur={() =>
-                            setTouched((prev) => ({
-                              ...prev,
-                              registrationDeadline: true,
-                            }))
-                          }
-                          onChange={handleChange}
-                          aria-invalid={Boolean(
-                            touched.registrationDeadline && fieldErrors.registrationDeadline
-                          )}
-                          aria-describedby="event-deadline-help event-deadline-error"
-                          data-testid="input-event-deadline-date"
-                          required
-                        />
-                        <input
-                          id="event-deadline-time"
-                          type="text"
-                          inputMode="numeric"
-                          placeholder="18:00"
-                          maxLength={5}
-                          name="deadlineTime"
-                          aria-label={`${t('event.create.deadlineLabel')} (24h HH:MM)`}
-                          value={formData.deadlineTime}
-                          disabled={!hasPermissionInTargetGroup || pending}
-                          onBlur={() =>
-                            setTouched((prev) => ({
-                              ...prev,
-                              registrationDeadline: true,
-                            }))
-                          }
-                          onChange={handleChange}
-                          aria-invalid={Boolean(
-                            touched.registrationDeadline && fieldErrors.registrationDeadline
-                          )}
-                          aria-describedby="event-deadline-help event-deadline-error"
-                          data-testid="input-event-deadline-time"
-                          required
-                        />
-                      </div>
-                      <small className="group-field-help" id="event-deadline-help">
-                        {t('event.create.deadlineHelp')}
-                      </small>
-                      {touched.registrationDeadline && fieldErrors.registrationDeadline && (
-                        <small className="field-error" id="event-deadline-error" role="alert">
-                          {fieldErrors.registrationDeadline}
-                        </small>
-                      )}
-                    </div>
-
-                    <div className="form-group event-form-group-capacity">
-                      <label htmlFor="event-capacity-limit">
-                        {t('event.create.capacityLabel')}
-                      </label>
-                      <input
-                        id="event-capacity-limit"
-                        type="number"
-                        min={1}
-                        step={1}
-                        inputMode="numeric"
-                        name="capacityLimit"
-                        placeholder={t('event.create.capacityPlaceholder')}
-                        value={formData.capacityLimit}
-                        disabled={!hasPermissionInTargetGroup || pending}
-                        onBlur={handleBlur}
-                        onChange={handleChange}
-                        aria-invalid={Boolean(touched.capacityLimit && fieldErrors.capacityLimit)}
-                        aria-describedby="event-capacity-help event-capacity-error"
-                        data-testid="input-event-capacity"
-                      />
-                      <small className="group-field-help" id="event-capacity-help">
-                        {t('event.create.capacityHelp')}
-                      </small>
-                      {touched.capacityLimit && fieldErrors.capacityLimit && (
-                        <small className="field-error" id="event-capacity-error" role="alert">
-                          {fieldErrors.capacityLimit}
-                        </small>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      className="event-cancel-btn"
+                      disabled={pending}
+                      onClick={handleCancel}
+                      data-testid="cancel-create-event-btn"
+                    >
+                      {t('common.cancel')}
+                    </button>
                   </div>
-                </div>
+                </form>
 
-                <div className="event-form-actions">
-                  <button
-                    type="submit"
-                    className="submit-btn"
-                    disabled={pending || !user || !hasPermissionInTargetGroup}
-                    data-testid="submit-create-event-btn"
-                  >
-                    {pending ? t('event.create.submitting') : t('event.create.submit')}
-                  </button>
-
+                <div className="login-link">
                   <button
                     type="button"
-                    className="event-cancel-btn"
-                    disabled={pending}
-                    onClick={handleCancel}
-                    data-testid="cancel-create-event-btn"
+                    onClick={() => navigate('/')}
+                    data-testid="back-to-dashboard-event-btn"
                   >
-                    {t('common.cancel')}
+                    {t('common.backToDashboard')}
                   </button>
                 </div>
-              </form>
-
-              <div className="login-link">
-                <button
-                  type="button"
-                  onClick={() => navigate('/')}
-                  data-testid="back-to-dashboard-event-btn"
-                >
-                  {t('common.backToDashboard')}
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+              </>
+            )}
+          </div>
+        )}
       </main>
 
-      {user && isGroupPickerOpen && (
+      {isGroupPickerOpen && pickerGroups.length > 0 && (
         <div
           className="modal-overlay group-modal-backdrop"
           role="dialog"
@@ -861,7 +938,7 @@ export default function CreateEventForm({
                 type="button"
                 className="group-modal-close"
                 aria-label={t('common.closeModal')}
-                onClick={() => setIsGroupPickerOpen(false)}
+                onClick={handleCloseGroupPicker}
               >
                 ×
               </button>
@@ -869,34 +946,28 @@ export default function CreateEventForm({
 
             <p className="group-modal-subtitle">{t('group.detail.pickerSubtitle')}</p>
 
-            {pickerGroups.length === 0 ? (
-              <p className="group-modal-subtitle">{t('group.detail.noMembership')}</p>
-            ) : (
-              <ul className="group-picker-list" data-testid="event-group-picker-list">
-                {pickerGroups.map((group) => {
-                  const id = getGroupId(group);
-                  const role = getGroupRole(group);
-                  const allowed = canUserCreateInGroup(group, user);
+            <ul className="group-picker-list" data-testid="event-group-picker-list">
+              {pickerGroups.map((group) => {
+                const id = getGroupId(group);
+                const role = getGroupRole(group);
 
-                  return (
-                    <li key={id ?? group.name}>
-                      <button
-                        type="button"
-                        className="group-picker-item"
-                        disabled={!allowed}
-                        onClick={() => handleSelectGroupFromModal(group)}
-                        data-testid={`select-event-group-${id}`}
-                      >
-                        <span className="group-picker-name">{group.name}</span>
-                        {role && (
-                          <span className="group-picker-role">{formatRoleLabel(role)}</span>
-                        )}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+                return (
+                  <li key={id ?? group.name}>
+                    <button
+                      type="button"
+                      className="group-picker-item"
+                      onClick={() => handleSelectGroupFromModal(group)}
+                      data-testid={`select-event-group-${id}`}
+                    >
+                      <span className="group-picker-name">{group.name}</span>
+                      {role && (
+                        <span className="group-picker-role">{formatRoleLabel(role)}</span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         </div>
       )}
@@ -910,6 +981,8 @@ export default function CreateEventForm({
           setUser(loggedUser);
           setAuthError('');
           setSubmitError('');
+          setPickerDismissed(false);
+          setPickerOpenedManually(false);
           setIsLoginOpen(false);
           if (!hasPropGroups) {
             setFetchingGroups(true);

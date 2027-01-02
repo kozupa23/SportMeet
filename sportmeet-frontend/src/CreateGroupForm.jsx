@@ -241,7 +241,7 @@ export default function CreateGroupForm({
             </div>
           ) : (
             <>
-              <span className="auth-eyebrow">{t('group.create.eyebrow')}</span>
+              <p className="group-form-eyebrow">{t('group.create.eyebrow')}</p>
               <h2>{t('group.create.title')}</h2>
               <p className="subtitle">{t('group.create.subtitle')}</p>
 

@@ -52,7 +52,6 @@ function getMemberRole(member) {
   return member?.role ?? member?.membershipRole ?? null;
 }
 
-// Vyhodnocuje platnost skupiny z různých příznaků a ve výchozím stavu ji bere jako platnou
 function isGroupValid(group) {
   if (!group || typeof group !== 'object') return true;
   if (typeof group.valid === 'boolean') return group.valid;
@@ -85,7 +84,6 @@ function getCsrfToken() {
   return null;
 }
 
-// Získává CSRF hlavičku ze serveru se zálohou na meta tag nebo cookie
 async function getCsrfHeaders() {
   try {
     const csrfResponse = await fetch('/api/v1/auth/csrf', {
@@ -115,7 +113,6 @@ function parseJsonSafely(rawText) {
   }
 }
 
-// Načítá pouze skupiny, kde má přihlášený uživatel roli OWNER
 async function fetchMyOwnerGroups() {
   const response = await fetch('/api/v1/users/me/groups?page=0&size=100', {
     method: 'GET',
@@ -161,7 +158,6 @@ async function fetchGroupDetail(groupId) {
   return data;
 }
 
-// Ukládá upravené údaje skupiny a předává HTTP status/data pro rozpoznání konfliktu verzí
 async function patchGroupDetail(groupId, payload) {
   const csrfHeaders = await getCsrfHeaders();
   const response = await fetch(`/api/v1/groups/${encodeURIComponent(groupId)}`, {
@@ -196,7 +192,6 @@ async function patchGroupDetail(groupId, payload) {
   return data;
 }
 
-// Mění platnost skupiny a zachovává HTTP status/data při chybě nebo konfliktu
 async function patchGroupValidity(groupId, payload) {
   const csrfHeaders = await getCsrfHeaders();
   const response = await fetch(`/api/v1/groups/${encodeURIComponent(groupId)}/validity`, {
@@ -231,7 +226,6 @@ async function patchGroupValidity(groupId, payload) {
   return data;
 }
 
-// Validuje povinný oříznutý název, maximální délky textových polí a povolenou viditelnost
 function validateFormValues({ name, description, visibility }, t) {
   const trimmedName = (name || '').trim();
   if (!trimmedName) {
@@ -292,7 +286,6 @@ export default function GroupEdit({
     [t]
   );
 
-  // Naplňuje formulářová pole a verzi aktuálními daty skupiny a čistí validační/konfliktní chyby
   const applyGroupToForm = useCallback((detail) => {
     setGroupDetail(detail);
     setName(detail?.name ?? '');
@@ -303,7 +296,6 @@ export default function GroupEdit({
     setConflictError('');
   }, []);
 
-  // Ověřuje přihlášeného uživatele při načtení komponenty
   useEffect(() => {
     let active = true;
 
@@ -327,7 +319,6 @@ export default function GroupEdit({
     };
   }, []);
 
-  // Odhlašuje uživatele a resetuje stavy editace, modálů i zpráv
   async function handleGroupLogout() {
     try {
       await logout();
@@ -352,7 +343,6 @@ export default function GroupEdit({
     }
   }
 
-  // Načítá detail skupiny pro úpravy a ověřuje, zda má uživatel roli OWNER
   const loadGroupForEdit = useCallback(
     async (targetId, isCancelled = () => false) => {
       if (!targetId) return;
@@ -388,7 +378,6 @@ export default function GroupEdit({
     [applyGroupToForm, t]
   );
 
-  // Řídí tok skupin vlastníka podle přítomnosti groupId a počtu vlastněných skupin
   const initOwnerGroupsFlow = useCallback(
     async (forcePicker = false, isCancelled = () => false) => {
       if (!user) return;
@@ -440,7 +429,6 @@ export default function GroupEdit({
     [user, groupId, loadGroupForEdit, navigate, t]
   );
 
-  // Spouští načtení skupiny k úpravě nebo tok skupin vlastníka po ověření uživatele
   useEffect(() => {
     if (authLoading || !user) return;
 
@@ -461,7 +449,6 @@ export default function GroupEdit({
     };
   }, [authLoading, user, groupId, loadGroupForEdit, initOwnerGroupsFlow]);
 
-  // Přepíná editovanou skupinu po výběru v modálním okně
   const handleSelectGroupFromModal = async (group) => {
     const selectedId = getGroupId(group);
     if (!selectedId) return;
@@ -472,7 +459,6 @@ export default function GroupEdit({
     await loadGroupForEdit(selectedId);
   };
 
-  // Otevírá přepínač skupin vlastníka nebo vyžaduje přihlášení
   const handleOpenGroupSwitcher = useCallback(async () => {
     if (!user) {
       setIsLoginOpen(true);
@@ -481,7 +467,6 @@ export default function GroupEdit({
     await initOwnerGroupsFlow(true);
   }, [user, initOwnerGroupsFlow]);
 
-  // Zavře výběr skupiny a v případě chybějící skupiny i chyby naviguje na přehled
   const handleCloseGroupPicker = () => {
     setIsGroupPickerOpen(false);
     if (!groupDetail && !pageError) {
@@ -489,14 +474,12 @@ export default function GroupEdit({
     }
   };
 
-  // Znovu načítá aktuální data skupiny ze serveru (např. po konfliktu verzí)
   const handleReloadLatestData = async () => {
     const targetId = groupId || getGroupId(groupDetail);
     if (!targetId) return;
     await loadGroupForEdit(targetId);
   };
 
-  // Přepíná platnost skupiny s optimální shodou verze a řeší konflikt 409
   const handleConfirmValidityChange = async () => {
     setFormError('');
     setConflictError('');
@@ -548,7 +531,6 @@ export default function GroupEdit({
     }
   };
 
-  // Validuje a odesílá změny údajů skupiny včetně verze a ošetřuje konflikt 409
   const handleSubmit = async (event) => {
     event.preventDefault();
     setFormError('');
@@ -605,7 +587,6 @@ export default function GroupEdit({
     }
   };
 
-  // Po přidání člena aktualizuje detail z vrácených dat nebo znovunačtením a zobrazí hlášku
   const handleMemberAdded = async (updatedDetail) => {
     const targetId = groupId || getGroupId(groupDetail);
 
@@ -624,7 +605,6 @@ export default function GroupEdit({
     setSuccessMessage(t('group.edit.memberAddedSuccess'));
   };
 
-  // Po odebrání člena aktualizuje detail z vrácených dat nebo znovunačtením a zobrazí hlášku
   const handleMemberRemoved = async (updatedDetail) => {
     const targetId = groupId || getGroupId(groupDetail);
 
@@ -650,7 +630,6 @@ export default function GroupEdit({
 
   const members = Array.isArray(groupDetail?.members) ? groupDetail.members : null;
 
-  // Řadí členy podle role a následně podle jména v aktivním jazyce
   const sortedMembers = useMemo(() => {
     if (!members) return [];
     return [...members].sort((a, b) => {
@@ -661,7 +640,6 @@ export default function GroupEdit({
     });
   }, [members, t, i18n.language]);
 
-  // Sestavuje dostupné akce podle oprávnění vlastníka, platnosti skupiny a probíhajícího ukládání
   const pageActions = useMemo(() => {
     if (!groupDetail) return [];
 
@@ -710,19 +688,6 @@ export default function GroupEdit({
         },
       });
     }
-
-    // TODO: Akce "Změnit platnost skupiny" je zatím záměrně skrytá (neviditelná).
-    // Až bude potřeba ji opět zobrazit v menu Možnosti v Navbaru, odkomentuj blok níže:
-    // if (isOwner) {
-    //   actions.push({
-    //     id: 'toggle-validity',
-    //     label: t('group.edit.toggleValidity'),
-    //     testId: 'toggle-group-validity-btn',
-    //     danger: true,
-    //     disabled: isBusy,
-    //     onClick: () => setIsValidityModalOpen(true),
-    //   });
-    // }
 
     return actions;
   }, [
@@ -794,6 +759,7 @@ export default function GroupEdit({
           ) : groupDetail ? (
             <>
               <div className="group-outside-header">
+                <span className="group-brand-eyebrow">{t('group.create.eyebrow')}</span>
                 <h1 className="group-name-title" data-testid="group-edit-title">
                   {groupDetail.name}
                   {!currentValid && (
