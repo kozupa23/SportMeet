@@ -57,7 +57,10 @@ Přihlášení, odhlášení, `POST /api/v1/auth/password-reset-requests` a `POS
 - `UserFacade` / `UserFacadeImpl` – registrace uživatele.
 - `CurrentUserFacade` / `CurrentUserFacadeImpl` – detail profilu, jeho úprava a historie.
 - `UserAuthenticationFacade` / `UserAuthenticationFacadeImpl` – veřejný kontrakt pro získání přihlašovacích údajů bez přímého přístupu bezpečnostní konfigurace k repository.
-- `UserLookupFacade` / `UserLookupFacadeImpl` – veřejný kontrakt pro ostatní moduly (např. `sportmeet-group`): ID aktivního uživatele podle loginu (`findActiveUserId`) a `UserSummary` (ID a zobrazované jméno) pro více uživatelů jedním dotazem (`findUserSummaries`).
+- `UserLookupFacade` / `UserLookupFacadeImpl` – veřejný kontrakt pro ostatní moduly (např. `sportmeet-group`): ID aktivního
+  uživatele podle loginu (`findActiveUserId`) a `UserSummary` (ID a zobrazované jméno) pro více uživatelů jedním dotazem
+  (`findUserSummaries`). Pro zápis účasti poskytuje také `lockActiveUserId`, která vyžaduje existující transakci a zamkne řádek
+  aktivního účtu.
 - `PasswordResetFacade` / `PasswordResetFacadeImpl` – vydání a bezpečné spotřebování jednorázového obnovovacího tokenu.
 - `PasswordResetTokenRepository`, `PasswordResetTokens` – persistence hashů tokenů a generování 256bitových tajemství.
 - `UserValidator` – společná validace registračních a obnovovaných hesel.

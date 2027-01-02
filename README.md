@@ -205,7 +205,8 @@ vlastní větev -> commit -> push -> Pull Request -> code review -> merge do mai
 
 Backend tvoří Maven moduly `sportmeet-app` (spustitelná Spring Boot aplikace),
 `sportmeet-user` (uživatelé a jejich historie), `sportmeet-group` (sportovní skupiny a členství),
-`sportmeet-event` (sportovní akce, vytváření a detail), `sportmeet-discussion` (diskuze u akcí: čtení, zakládání vláken, přidávání komentářů a odpovědí)
+`sportmeet-event` (sportovní akce, vytváření, detail a účast), `sportmeet-discussion` (diskuze u akcí: čtení, zakládání vláken,
+přidávání komentářů a odpovědí)
 a `sportmeet-common` (sdílené typy).
 
 Pro IntelliJ: po otevreni projektu znovu nacist Maven projekty a v pripade potreby opravit Spring Boot run konfiguraci tak, aby odkazovala na `sportmeet-app`.
@@ -229,3 +230,21 @@ Podrobnosti včetně validace časů a chybových odpovědí jsou v dokumentaci 
 Detail konkrétní akce je dostupný na `GET /api/v1/groups/{groupId}/events/{eventId}`
 pro aktivní členy platné skupiny bez ohledu na její viditelnost. Vrací uložený stav,
 autora, termín, uzávěrku, kapacitu a verzi; neprovádí doménové zápisy.
+
+Účast na akci (UC-06) má samostatné endpointy `GET …/attendance` a `PUT …/attendance/me`. Aktivní členové skupiny mohou zobrazit
+potvrzené účastníky a před uzávěrkou změnit vlastní odpověď. Detail akce se nemění. Při odebrání člena se jeho odpovědi na budoucí
+plánované akce zneplatní a obsazená místa se uvolní.
+
+
+### Stránkované přehledy akcí
+
+- `GET /api/v1/groups/{groupId}/events` – akce konkrétní skupiny.
+- `GET /api/v1/users/me/events` – všechny dostupné akce skupin, ve kterých má přihlášený uživatel aktivní platné členství.
+
+Oba endpointy vyžadují aktivní účet, platnou skupinu a aktivní platné členství (všechny role). Neplatné akce se nezobrazují. Stav akce se pouze čte. Bez CSRF, bez request body, `Cache-Control: no-store`.
+
+Parametry: `page` (od 0, výchozí 0), `size` (1–100, výchozí 20), `status` (`PLANNED`, `CANCELLED`, `COMPLETED`), `from` (včetně), `to` (bez horní hranice samotné), oba časové filtry podle `startsAt` ve formátu ISO 8601 s offsetem, `attendance` (`GOING`, `NOT_GOING`, `UNANSWERED`). Filtry se kombinují pomocí AND. Výchozí řazení `startsAt ASC, id ASC`. Bez filtrů jsou zahrnuty všechny stavy a termíny.
+
+`200` vrací standardní stránku `content`, `page`, `size`, `totalElements`, `totalPages`, i pro prázdný výsledek. Položka obsahuje `id`, `groupId`, `groupName`, `title`, `place`, `startsAt`, `endsAt`, `registrationDeadline`, `status`, `capacityLimit`, `totalGoing`, `myResponse`. `capacityLimit: null` znamená neomezenou kapacitu, `myResponse: null` znamená bez platné odpovědi. Počet zahrnuje pouze platné odpovědi GOING. Úplný detail a seznam účastníků mají vlastní endpointy.
+
+Chyby: `400` neplatné parametry, `401` bez autentizace, `403` neaktivní účet nebo nečlen veřejné skupiny, `404` chybějící, neplatná nebo skrytá skupina (u skupinového endpointu).

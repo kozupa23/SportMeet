@@ -35,4 +35,12 @@ public interface UserLookupFacade
      * @return summaries of the existing users, in no particular order
      */
     List<UserSummary> findUserSummaries(Collection<Long> ids);
+
+    /**
+     * Locks an active account until the calling transaction completes.
+     *
+     * @param login authenticated login
+     * @return active account identifier, if available
+     */
+    Optional<Long> lockActiveUserId(String login);
 }

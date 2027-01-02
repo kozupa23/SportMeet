@@ -23,7 +23,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * @since 0.1.0
  */
 @NullMarked
-@RestControllerAdvice(assignableTypes = EventController.class)
+@RestControllerAdvice(assignableTypes = {EventController.class, AttendanceController.class, EventListController.class})
 public final class EventExceptionHandler
 {
     /**
@@ -108,6 +108,19 @@ public final class EventExceptionHandler
     public ResponseEntity<ProblemDetail> eventNotFound(EventNotFoundException exception)
     {
         return problem(HttpStatus.NOT_FOUND, "Event not found", exception.getMessage());
+    }
+
+    /**
+     * Maps an attendance business conflict to a stable error code.
+     */
+    @ExceptionHandler(cz.osu.sportmeet.event.application.exception.AttendanceConflictException.class)
+    public ResponseEntity<ProblemDetail> attendanceConflict(cz.osu.sportmeet.event.application.exception.AttendanceConflictException exception)
+    {
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
+        body.setTitle("Attendance conflict");
+        body.setProperty("code", exception.getCode());
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 
     private static ResponseEntity<ProblemDetail> problem(HttpStatus status, String title, String detail)

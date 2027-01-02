@@ -47,6 +47,38 @@ class EventDetailHttpTest
     }
 
     @Test
+    void listsEventsOnlyForCurrentMembers() throws Exception
+    {
+        try (HttpClient owner = HttpTestSupport.newClient(); HttpClient stranger = HttpTestSupport.newClient())
+        {
+            http.registerAndLogin(owner, HttpTestSupport.uniqueLogin("listowner"));
+            String login = HttpTestSupport.uniqueLogin("listreader");
+            http.registerAndLogin(stranger, login);
+            long groupId = http.json(http.send(owner, "POST", "/api/v1/groups",
+                    "{\"name\":\"List group\",\"visibility\":\"PUBLIC\"}", http.csrf(owner))).get("id").asLong();
+            var created = createEvent(owner, groupId, validRequest());
+            assertThat(created.statusCode()).isEqualTo(201);
+            long eventId = http.json(created).get("id").asLong();
+            String path = "/api/v1/groups/" + groupId + "/events";
+            String mine = "/api/v1/users/me/events";
+            var page = http.json(http.send(owner, "GET", path + "?size=1&attendance=UNANSWERED", null, null));
+            assertThat(page.get("totalElements").asLong()).isEqualTo(1);
+            assertThat(page.get("content").get(0).get("id").asLong()).isEqualTo(eventId);
+            assertThat(page.get("content").get(0).get("totalGoing").asLong()).isZero();
+            assertThat(http.json(http.send(owner, "GET", mine, null, null)).get("totalElements").asLong()).isEqualTo(1);
+            assertThat(http.send(stranger, "GET", path, null, null).statusCode()).isEqualTo(403);
+            assertThat(http.json(http.send(stranger, "GET", mine, null, null)).get("totalElements").asLong()).isZero();
+            assertThat(http.send(owner, "GET", mine + "?size=101", null, null).statusCode()).isEqualTo(400);
+            assertThat(http.json(http.send(owner, "GET", mine + "?attendance=GOING", null, null)).get("totalElements").asLong()).isZero();
+            assertThat(http.send(owner, "POST", "/api/v1/groups/" + groupId + "/members",
+                    "{\"login\":\"" + login + "\"}", http.csrf(owner)).statusCode()).isEqualTo(201);
+            assertThat(http.json(http.send(stranger, "GET", mine, null, null)).get("totalElements").asLong()).isEqualTo(1);
+            jdbc.update("UPDATE T_EVENT SET VALID = FALSE WHERE ID = ?", eventId);
+            assertThat(http.json(http.send(owner, "GET", mine, null, null)).get("totalElements").asLong()).isZero();
+        }
+    }
+
+    @Test
     void readsStoredStatesAndRejectsUnavailableEvents() throws Exception
     {
         try (HttpClient owner = HttpTestSupport.newClient(); HttpClient stranger = HttpTestSupport.newClient())

@@ -61,4 +61,13 @@ public interface UserRepository extends JpaRepository<User, Long>
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * Locks the account identified by its canonical login.
+     *
+     * @param login canonical login
+     * @return matching account
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<User> findForUpdateByLogin(String login);
 }

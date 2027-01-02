@@ -447,7 +447,87 @@ paths:
                 status: 409
                 detail: The user is already an active member of the group.
                 instance: /api/v1/groups/1/members
+  /api/v1/users/me/events:
+    get:
+      tags: [Events]
+      summary: List events across current memberships
+      description: Active account and valid active membership required. Valid events only. Ordered by startsAt and id ascending.
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: status
+          in: query
+          schema: { type: string, enum: [PLANNED, CANCELLED, COMPLETED] }
+        - name: from
+          in: query
+          description: Inclusive start-time bound
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Exclusive start-time bound
+          schema: { type: string, format: date-time }
+        - name: attendance
+          in: query
+          schema: { type: string, enum: [GOING, NOT_GOING, UNANSWERED] }
+      responses:
+        '200':
+          description: Event page, including empty results
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventSummaryPage' }
+        '400': { description: Invalid filters or pagination }
+        '401': { description: Not authenticated }
+        '403': { description: Inactive account or insufficient membership }
   /api/v1/groups/{groupId}/events:
+    get:
+      tags: [Events]
+      summary: List events in a group
+      description: Active account and valid active membership required. Valid events only. Ordered by startsAt and id ascending.
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: status
+          in: query
+          schema: { type: string, enum: [PLANNED, CANCELLED, COMPLETED] }
+        - name: from
+          in: query
+          description: Inclusive start-time bound
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Exclusive start-time bound
+          schema: { type: string, format: date-time }
+        - name: attendance
+          in: query
+          schema: { type: string, enum: [GOING, NOT_GOING, UNANSWERED] }
+      responses:
+        '200':
+          description: Event page, including empty results
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventSummaryPage' }
+        '400': { description: Invalid filters or pagination }
+        '401': { description: Not authenticated }
+        '403': { description: Inactive account or insufficient membership }
+        '404': { description: Group unavailable or hidden }
     post:
       tags: [Events]
       summary: Create a single non-recurring sports event in a group
@@ -928,6 +1008,63 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetail' }
+  /api/v1/groups/{groupId}/events/{eventId}/attendance:
+    parameters:
+      - $ref: '#/components/parameters/DiscussionGroupId'
+      - $ref: '#/components/parameters/DiscussionEventId'
+    get:
+      summary: Read attendance for one occurrence
+      description: Active group members only. Complete valid GOING list; own response may be null.
+      responses:
+        '200':
+          description: Current attendance overview
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendanceOverview' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Authentication required }
+        '403': { description: Access denied }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { description: Technical failure }
+  /api/v1/groups/{groupId}/events/{eventId}/attendance/me:
+    parameters:
+      - $ref: '#/components/parameters/DiscussionGroupId'
+      - $ref: '#/components/parameters/DiscussionEventId'
+    put:
+      summary: Record the current user's attendance decision
+      description: Creates or changes a response before the deadline; identical valid decisions preserve respondedAt.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ response ]
+              properties:
+                response: { type: string, enum: [ GOING, NOT_GOING ] }
+      responses:
+        '200':
+          description: Current response and occupancy
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendanceUpdate' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Authentication required }
+        '403': { description: Access denied }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Capacity, deadline, event state or concurrency conflict
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ProblemDetail'
+                  - type: object
+                    properties:
+                      code: { type: string, enum: [ ATTENDANCE_CAPACITY_EXCEEDED, ATTENDANCE_DEADLINE_PASSED, ATTENDANCE_EVENT_STATE ] }
+        '500': { description: Technical failure }
 components:
   securitySchemes:
     sessionCookie:
@@ -997,6 +1134,114 @@ components:
             detail: Group not found.
             instance: /api/v1/groups/1
   schemas:
+    EventSummaryResponse:
+      type: object
+      required:
+      - id
+      - groupId
+      - groupName
+      - title
+      - place
+      - startsAt
+      - endsAt
+      - registrationDeadline
+      - status
+      - capacityLimit
+      - totalGoing
+      - myResponse
+      properties:
+        id:
+          type: integer
+          format: int64
+        groupId:
+          type: integer
+          format: int64
+        groupName:
+          type: string
+        title:
+          type: string
+        place:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        registrationDeadline:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+          - PLANNED
+          - CANCELLED
+          - COMPLETED
+        capacityLimit:
+          type: integer
+          nullable: true
+        totalGoing:
+          type: integer
+          format: int64
+          minimum: 0
+        myResponse:
+          type: string
+          nullable: true
+          enum:
+          - GOING
+          - NOT_GOING
+          - null
+    EventSummaryPage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventSummaryResponse'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 0
+        totalElements:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    AttendanceOverview:
+      type: object
+      required: [ eventId, myResponse, myRespondedAt, totalGoing, capacityLimit, participants ]
+      properties:
+        eventId: { type: integer, format: int64 }
+        myResponse: { type: string, nullable: true, enum: [ GOING, NOT_GOING, null ] }
+        myRespondedAt: { type: string, format: date-time, nullable: true }
+        totalGoing: { type: integer, format: int64, minimum: 0 }
+        capacityLimit: { type: integer, nullable: true, minimum: 1 }
+        participants:
+          type: array
+          items:
+            type: object
+            required: [ userId, displayName ]
+            properties:
+              userId: { type: integer, format: int64 }
+              displayName: { type: string }
+    AttendanceUpdate:
+      type: object
+      required: [ eventId, response, respondedAt, totalGoing, capacityLimit ]
+      properties:
+        eventId: { type: integer, format: int64 }
+        response: { type: string, enum: [ GOING, NOT_GOING ] }
+        respondedAt: { type: string, format: date-time }
+        totalGoing: { type: integer, format: int64, minimum: 0 }
+        capacityLimit: { type: integer, nullable: true, minimum: 1 }
     CreateEventRequest:
       type: object
       description: A single event occurrence; group and author are resolved server-side

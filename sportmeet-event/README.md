@@ -4,7 +4,9 @@
 
 `sportmeet-event` spravuje sportovní akce jednotlivých skupin. Aktuální implementace pokrývá založení **jednorázové akce** oprávněným členem platné skupiny (US-05-01). Každá akce reprezentuje jedno konkrétní konání s vlastním začátkem, koncem a uzávěrkou přihlašování.
 
-Modul vlastní ukládání a pravidla akcí. Oprávnění a stav členství zjišťuje pouze prostřednictvím veřejného kontraktu modulu `sportmeet-group`; nepoužívá jeho interní JPA entity ani repository. Autentizaci session a kontrolu CSRF zajišťuje `sportmeet-app`.
+Modul vlastní ukládání a pravidla akcí i účasti na nich. Oprávnění a stav členství zjišťuje pouze prostřednictvím veřejného
+kontraktu modulu `sportmeet-group`; nepoužívá jeho interní JPA entity ani repository. Autentizaci session a kontrolu CSRF zajišťuje
+`sportmeet-app`.
 
 Ostatním modulům nabízí kontrakt `cz.osu.sportmeet.event.api.access.EventLookupFacade`: `findValidEvent(groupId, eventId)` vrátí ID a název (`EventSummary`) platné akce dané skupiny, jinak nic. Stav akce nerozhoduje a volání nic nezapisuje. Oprávnění neověřuje, to je věc volajícího; dnes ho používá `sportmeet-discussion`.
 
@@ -21,13 +23,13 @@ src/
 │   │   ├── access/                 # EventLookupFacade, EventSummary (pro jiné moduly)
 │   │   ├── lifecycle/              # EventCreated (událost pro jiné moduly)
 │   │   └── dto/                    # CreateEventRequest, EventResponse
-│   ├── application/                # EventFacade, EventFacadeImpl
+│   ├── application/                # EventFacade, AttendanceFacade a jejich implementace
 │   │   ├── dto/                    # CreateEventInput, CreatedEvent
-│   │   └── validation/             # EventValidator
-│   ├── domain/                     # EventStatus
+│   │   └── validation/             # EventValidator, AttendanceValidator
+│   ├── domain/                     # EventStatus, AttendanceResponse
 │   └── persistence/
-│       ├── entity/                 # Event
-│       ├── repository/             # EventRepository
+│       ├── entity/                 # Event, Attendance, AttendanceId
+│       ├── repository/             # EventRepository, AttendanceRepository
 │       └── schema/                 # EventSchema
 └── test/java/.../event/            # Unit testy fasády a validátoru
 ```
@@ -41,10 +43,12 @@ src/
 
 ## REST API
 
-| Metoda | Endpoint | Účel |
-|---|---|---|
-| `GET` | `/api/v1/groups/{groupId}/events/{eventId}` | Detail konkrétní akce |
-| `POST` | `/api/v1/groups/{groupId}/events` | Vytvoření jednorázové akce ve skupině |
+| Metoda | Endpoint                                                  | Účel                                  |
+|--------|-----------------------------------------------------------|---------------------------------------|
+| `GET`  | `/api/v1/groups/{groupId}/events/{eventId}`               | Detail konkrétní akce                 |
+| `POST` | `/api/v1/groups/{groupId}/events`                         | Vytvoření jednorázové akce ve skupině |
+| `GET`  | `/api/v1/groups/{groupId}/events/{eventId}/attendance`    | Přehled účasti                        |
+| `PUT`  | `/api/v1/groups/{groupId}/events/{eventId}/attendance/me` | Vytvoření nebo změna vlastní odpovědi |
 
 Požadavek vyžaduje přihlášení pomocí session a platný CSRF token. `groupId` se bere z URL; autor se určí z autentizované session, nikoli z těla požadavku.
 
@@ -105,10 +109,17 @@ Aktuální čas se získává jako `OffsetDateTime.now(ZoneOffset.UTC)`; `EventF
 - `EventCreated` – událost o nově vytvořené akci pro jiné moduly.
 - `GroupEventAccessFacade` – veřejné rozhraní v modulu `sportmeet-group` pro ověření práva založit akci.
 
+- `AttendanceController` – čtení účasti a uložení vlastní odpovědi.
+- `AttendanceFacade` / `AttendanceFacadeImpl` – autorizace, transakce, kontrola kapacity a sestavení přehledu.
+- `AttendanceValidator` – kontrola stavu akce, uzávěrky a kapacity.
+- `Attendance`, `AttendanceId`, `AttendanceRepository` – persistence odpovědí do `T_ATTENDANCE`.
+- `AttendanceMembershipListener` – zneplatnění účastí při ukončení členství.
+
 ## Závislosti a hranice modulů
 
 - `sportmeet-event` závisí na `sportmeet-common` a `sportmeet-group` a `sportmeet-user`.
-- Ze skupinového modulu používá pouze veřejné `cz.osu.sportmeet.group.api.access`, nikoli `group.application`, `group.domain` ani `group.persistence`.
+- Ze skupinového modulu používá pouze veřejné `cz.osu.sportmeet.group.api.access` a `cz.osu.sportmeet.group.api.lifecycle`, nikoli
+  `group.application`, `group.domain` ani `group.persistence`.
 - `groupId` a `authorId` se ukládají jako identifikátory (`Long`), bez JPA vazeb na interní entity jiných modulů. Referenční integritu zajišťují databázové cizí klíče.
 - Založení akce je jedna transakce. `GroupEventAccessFacade` využívá protokol optimistické změny verze skupiny, aby se souběžná změna skupiny nebo členství nemohla tiše minout s autorizací akce.
 - Databázové schéma přidává Flyway migrace `../sportmeet-app/src/main/resources/db/migration/V10__create_event.sql`.
@@ -127,7 +138,9 @@ Na Windows použijte `mvnw.cmd`. Druhý příkaz spouští i integrační testy 
 
 ## Rozsah aktuální implementace
 
-Implementováno je založení a detail **jednorázové sportovní akce**. Zobrazení seznamu, úpravy, zrušení a dokončení akcí, historie změn, přihlašování účastníků, opakování a seskupování budou následovat v dalších inkrementech. Připravené stavové hodnoty a sloupce v databázi neznamenají, že jsou příslušné operace již dostupné přes API.
+Implementováno je založení, správa účasti a detail **jednorázové sportovní akce**. Zobrazení seznamu, úpravy, zrušení a dokončení
+akcí, historie změn, opakování a seskupování budou následovat v dalších inkrementech. Připravené stavové hodnoty a sloupce v
+databázi neznamenají, že jsou příslušné operace již dostupné přes API.
 
 ## Detail akce (BE-05-03)
 
@@ -136,6 +149,52 @@ ověří aktivní účet, platnou skupinu a aktivní členství (všechny tři r
 `EventRepository` načte platnou akci podle ID a skupiny, `UserLookupFacade`
 vrátí bezpečné údaje původního autora i po skončení jeho členství.
 REST DTO `EventDetailResponse` obsahuje také verzi a časy zrušení/dokončení.
-Časy jsou v UTC, stav se neodvozuje z času. Účast se zatím nevrací.
+Časy jsou v UTC, stav se neodvozuje z času. Účast se načítá samostatným endpointem.
 GET nepoužívá zámek zvyšující verzi skupiny a odpověď má `Cache-Control: no-store`.
 Testy detailu: `EventDetailTest` a `EventDetailHttpTest`.
+
+## Účast na akci (UC-06)
+
+Každý aktivní člen platné skupiny může zobrazit přehled účasti na platné akci, i když sám neodpověděl. Přehled obsahuje vlastní
+odpověď a její čas, kapacitu, počet a seznam potvrzených účastníků. Z ostatních uživatelů se vrací pouze ID a zobrazované jméno;
+odpovědi `NOT_GOING` se nezveřejňují.
+
+- Odpovídat lze pouze za sebe, na akci ve stavu `PLANNED` a před uzávěrkou (nikoli přesně v okamžiku uzávěrky).
+- `GOING` obsazuje jedno místo, `NOT_GOING` žádné. `capacityLimit = null` znamená neomezenou kapacitu.
+- Opakování platné stejné odpovědi nemění `respondedAt`; i tehdy se kontroluje stav a uzávěrka.
+- Změna odpovědi aktualizuje existující řádek. Neplatný řádek lze novou povolenou odpovědí reaktivovat.
+- GET nic nezapisuje. Počet se odvozuje ze stejné množiny platných odpovědí jako seznam; profily se načítají hromadně přes
+  `UserLookupFacade`. Seznam je řazen podle zobrazovaného jména a ID, bez stránkování.
+
+### Persistence a souběh
+
+Migrace `V12__create_attendance.sql` vytváří `T_ATTENDANCE` se složeným primárním klíčem `(EVENT_ID, USER_ID)`, odpovědí, časem
+odpovědi a příznakem `VALID`. Účast je vázána na konkrétní termín, nikoli na sérii akcí.
+
+Zápis probíhá v jedné transakci. Zamyká se aktivní účet a konkrétní akce (`PESSIMISTIC_WRITE`), kontroluje se verze skupiny a po
+získání zámku akce se znovu ověřuje členství. Kapacita se kontroluje databázovým počtem platných `GOING`. Budoucí úpravy akce musí
+respektovat stejný zámek a nesmí snížit kapacitu pod aktuální obsazenost.
+
+`AttendanceMembershipListener` synchronně zpracovává `GroupMembershipEnded` v transakci ukončení členství. Budoucí platné akce ve
+stavu `PLANNED` zamyká v pořadí podle ID a nastaví odpovědi odebraného člena na `valid = false`, i po uzávěrce. Probíhající, minulé,
+dokončené a zrušené akce se nemění. Návrat do skupiny účast automaticky neobnovuje.
+
+### Testování účasti
+
+`AttendanceValidatorTest` ověřuje validační pravidla, `AttendanceHttpTest` v `sportmeet-app` základní HTTP scénář. Ověření souběhu
+na PostgreSQL a měření počtu SQL dotazů zbývá doplnit. SSE, WebSocket a historie všech změn odpovědi nejsou součástí aktuální
+implementace.
+
+
+### Stránkované přehledy akcí
+
+- `GET /api/v1/groups/{groupId}/events` – akce konkrétní skupiny.
+- `GET /api/v1/users/me/events` – všechny dostupné akce skupin, ve kterých má přihlášený uživatel aktivní platné členství.
+
+Oba endpointy vyžadují aktivní účet, platnou skupinu a aktivní platné členství (všechny role). Neplatné akce se nezobrazují. Stav akce se pouze čte. Bez CSRF, bez request body, `Cache-Control: no-store`.
+
+Parametry: `page` (od 0, výchozí 0), `size` (1–100, výchozí 20), `status` (`PLANNED`, `CANCELLED`, `COMPLETED`), `from` (včetně), `to` (bez horní hranice samotné), oba časové filtry podle `startsAt` ve formátu ISO 8601 s offsetem, `attendance` (`GOING`, `NOT_GOING`, `UNANSWERED`). Filtry se kombinují pomocí AND. Výchozí řazení `startsAt ASC, id ASC`. Bez filtrů jsou zahrnuty všechny stavy a termíny.
+
+`200` vrací standardní stránku `content`, `page`, `size`, `totalElements`, `totalPages`, i pro prázdný výsledek. Položka obsahuje `id`, `groupId`, `groupName`, `title`, `place`, `startsAt`, `endsAt`, `registrationDeadline`, `status`, `capacityLimit`, `totalGoing`, `myResponse`. `capacityLimit: null` znamená neomezenou kapacitu, `myResponse: null` znamená bez platné odpovědi. Počet zahrnuje pouze platné odpovědi GOING. Úplný detail a seznam účastníků mají vlastní endpointy.
+
+Chyby: `400` neplatné parametry, `401` bez autentizace, `403` neaktivní účet nebo nečlen veřejné skupiny, `404` chybějící, neplatná nebo skrytá skupina (u skupinového endpointu).
